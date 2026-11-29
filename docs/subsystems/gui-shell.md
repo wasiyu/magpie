@@ -1684,6 +1684,45 @@ python3 build/jellytool/package.py --bun /absolute/bun \
   --update-feed https://downloads.example/jellytool/latest.json
 ```
 
+#### Jellytool version numbers
+
+These rules apply from 0.1.4471. Jellytool's version is its own and is not
+magpie's. The earlier packages 0.1.4465 to 0.1.4470 continued the count from
+magpie v0.1.4464, the base this build was made from. magpie has published
+those numbers too, so a Jellytool version is always written with the product
+name: "Jellytool 0.1.4472", and the tag `jellytool-v0.1.4472`.
+
+- **Form.** `--version` is `MAJOR.MINOR.PATCH`: three numbers, no `v`, no
+  pre-release suffix. `package.py` accepts only that, macOS allows at most
+  three parts in `CFBundleShortVersionString`, and Windows' file and product
+  versions take no number above 65535 in any part.
+- **PATCH** goes up by one for a release with fixes or small changes:
+  0.1.4471, 0.1.4472, and so on.
+- **MINOR** goes up by one, with PATCH set back to 0, for a batch of new
+  features or a merge of upstream magpie: 0.1.x becomes 0.2.0. The release
+  notes of a merge name the magpie version and commit it is based on.
+- **MAJOR** becomes 1 at the first official public release; the owner decides
+  when.
+- **Order.** A version is never lower than one already handed out, and a
+  handed-out version is never reused. The updater (`update.Newer`) compares
+  versions by SemVer, so a lower number is never offered as an update: 0.2.0
+  follows 0.1.4471, while 0.1.5 would not.
+- **Build marker.** `--build` is `<yyyymmdd>.<n>` (for example `20261129.1`).
+  It becomes `CFBundleVersion`, which macOS uses to tell two copies of the app
+  apart, so every package has a higher one than the last. A build for the
+  owner to verify keeps the planned version and raises only `<n>`
+  (0.1.4472 at `20261130.1`, then `20261130.2`). Only the build the owner
+  accepts is handed out under that version.
+- **Source.** A version that is handed out is built from a committed tree.
+  The commit it came from is tagged `jellytool-v<version>`, and the tag is
+  pushed with it, so every package can be traced to its code. A tree with
+  uncommitted changes is for a local check only.
+- **Where it shows.** The version becomes `main.version`, which About, the
+  update check, MCP `serverInfo`, `/v1/models` and the gateway's
+  `User-Agent: magpie/<version>` report. It also becomes
+  `CFBundleShortVersionString` and the Windows version block. The build marker
+  becomes `CFBundleVersion`.
+
 The offline regression checks are `TestJellytoolUpdate*`,
 `TestJellytoolFeedIdentity`, [`jellytool-update.test.cjs`](../../internal/gui/tests/jellytool-update.test.cjs)
 (both engines, five languages, wide/narrow), and

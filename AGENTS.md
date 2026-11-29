@@ -79,8 +79,15 @@ back to unsigned. The Windows setups have no code-signing certificate yet.
 Each target's Bun 1.4.2 is Bun's own release build, checked against the
 digests pinned in `internal/plugin/bun.go` (zips) and
 `internal/plugin/jellytool_bundle.go` (Windows `bun.exe`): x64 Windows takes
-the baseline build, Intel macOS the plain `bun-darwin-x64`. Version a package
-as the previous one plus one (`--version 0.1.N --build <yyyymmdd>.<n>`).
+the baseline build, Intel macOS the plain `bun-darwin-x64`.
+
+Version a package by [Jellytool's version rules](docs/subsystems/gui-shell.md#jellytool-version-numbers),
+which apply from 0.1.4471: `--version MAJOR.MINOR.PATCH --build <yyyymmdd>.<n>`.
+A fix or small change raises PATCH (0.1.4471 → 0.1.4472). A batch of features
+or a merge of upstream magpie raises MINOR and sets PATCH to 0 (→ 0.2.0).
+A build for the owner to check keeps the planned version and raises only
+`<n>`. Build a version that is handed out from a committed tree, and tag that
+commit `jellytool-v<version>`.
 
 ## Lessons
 
