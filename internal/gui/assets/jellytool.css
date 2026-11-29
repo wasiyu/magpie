@@ -84,10 +84,26 @@ body.window.mac.side-nav .side-top { height: 56px; padding: 0 18px; }
 #quickstart .qs-guide .guide-step { display: grid; grid-template-columns: 28px minmax(0, 1fr); align-items: start; gap: 16px; padding: 26px 28px; }
 #quickstart .qs-guide .guide-step + .guide-step { border-top-color: var(--line); }
 #quickstart .qs-guide .guide-tick { position: relative; width: 28px; height: 28px; margin-top: 1px; border-width: 1px; border-color: var(--muted); border-radius: 50%; color: var(--fg-2); font-size: 12px; }
-#quickstart .qs-guide .guide-step.done .guide-tick { background: var(--card); border-color: var(--green); color: var(--fg); }
+#quickstart .qs-guide .guide-step.done .guide-tick { background: var(--green); border-color: var(--green); color: var(--card); }
+#quickstart .qs-guide .guide-step.done .guide-number { display: none; }
+#quickstart .qs-guide .qs-done-check { display: block; }
+#quickstart .qs-guide .guide-step.done .guide-title { color: var(--fg-2); }
 #quickstart .qs-guide .guide-number { display: grid; width: 100%; height: 100%; place-items: center; }
 #quickstart .qs-guide .guide-done-mark { position: absolute; inset-block-start: -3px; inset-inline-end: -3px; width: 8px; height: 8px; border: 2px solid var(--card); border-radius: 50%; background: var(--green); }
 #quickstart .qs-guide .guide-step.is-current .guide-tick { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
+/* The step to do next: lit row, a bar at its start, and a "Next step" tag. */
+#quickstart .qs-guide .guide-step.is-current { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
+#quickstart .qs-guide .guide-step.is-current .guide-tick { box-shadow: 0 0 0 3px var(--card), 0 0 0 4px var(--accent); }
+#quickstart .qs-guide .guide-step:focus { outline: none; }
+/* steps not reached yet: a quieter circle; their text keeps its contrast */
+#quickstart .qs-guide .guide-steps > .guide-step:not(.done):not(.is-current):not(.qs-usage) .guide-tick { border-style: dashed; color: var(--muted); }
+#quickstart .qs-step-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-width: 0; }
+#quickstart .qs-step-tag { flex: none; padding: 1px 8px; border-radius: 999px; background: var(--accent); color: var(--accent-fg); font-size: 11px; font-weight: 600; line-height: 18px; }
+#quickstart .qs-step-tag.is-done { background: var(--green-soft); color: var(--fg); font-weight: 550; }
+#quickstart .qs-guide .guide-agent.qs-chip-next { border-color: var(--accent); color: var(--fg); background: var(--card); }
+#quickstart .qs-guide .guide-step.qs-arrive { animation: qs-arrive 1.4s ease-out; }
+@keyframes qs-arrive { 0%, 35% { box-shadow: inset 3px 0 0 var(--accent), inset 0 0 0 2px var(--accent); } 100% { box-shadow: inset 3px 0 0 var(--accent), inset 0 0 0 2px transparent; } }
+@media (prefers-reduced-motion: reduce) { #quickstart .qs-guide .guide-step.qs-arrive { animation: none; } }
 #quickstart .qs-guide .guide-body { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, max(260px, calc(50% - 12px))), 1fr)); align-items: start; gap: 24px; min-width: 0; }
 #quickstart .qs-guide .guide-step.qs-original .guide-body { display: flex; flex-direction: column; align-items: flex-start; gap: 7px; }
 #quickstart .qs-guide [data-step="models"] .guide-body { grid-template-columns: minmax(0, 1fr) max-content; }

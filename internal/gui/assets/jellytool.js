@@ -42,6 +42,25 @@
   let connection = null, guideKey = "", guideMessage = "", pendingConnection = null;
   let guideKeyVisible = false, guideChecking = false, guideError = "", guideReplace = false;
   let guideRevision = 0, guideRendered = "";
+  // Finishing a step by the reader's own action takes them to the next one:
+  // scrolled into view, focused and briefly lit. Background reads never move
+  // the page; agentAdvance waits for a chip's connect to land (guide.js).
+  let modelsAutoOpened = false, agentAdvance = 0;
+  const advanceTo = (step, target) => {
+    if (view !== "quickstart" || !step?.isConnected) return;
+    readerScrolls(1000);
+    step.scrollIntoView({ block: "start" });
+    if (!target) { step.tabIndex = -1; target = step; }
+    target.focus({ preventScroll: true });
+    step.classList.remove("qs-arrive"); void step.offsetWidth; step.classList.add("qs-arrive");
+    step.addEventListener("animationend", () => step.classList.remove("qs-arrive"), { once: true });
+    arrived($("#view-quickstart"));
+  };
+  const nextChip = (step) => step?.querySelector(".guide-agent:not(:disabled):not(.connected)");
+  document.addEventListener("click", (e) => {
+    if (!e.target.closest?.("#quickstart .guide-agent:not(.connected)") || guideProgress()?.agent) return;
+    if (scrollOnPurpose(e, 1000)) agentAdvance = performance.now() + 15000;
+  }, true);
   const connectionWarning = () => (connection?.warnings || []).map((message) => t(message)).join(" ");
   const config = () => api("jellytool/config").then((c) => (connection = c));
   // Only a user edit enters the supplier draft. Reading the saved connection
@@ -492,13 +511,18 @@
         if (full) await leaveModelDirectory();
         await refreshQuickstart();
         if (go && view === "quickstart") {
-          // The save can outlast the click's scroll window. Renew it only
-          // after success, before locating the newly collapsed model step.
-          readerScrolls(1000);
-          const step = $("#quickstart [data-step='models']");
-          step.scrollIntoView({ block: "start" });
-          step.querySelector(".guide-go").focus({ preventScroll: true });
-          arrived($("#view-quickstart"));
+          // The save can outlast the click's scroll window; advanceTo renews
+          // it only after success. With an agent still to connect, step 3 is
+          // next; otherwise the reader stays at the collapsed model step.
+          const g = guideProgress(), agent = $("#quickstart [data-step='agent']");
+          if (g?.models && !g.agent && agent) advanceTo(agent, nextChip(agent));
+          else {
+            readerScrolls(1000);
+            const step = $("#quickstart [data-step='models']");
+            step.scrollIntoView({ block: "start" });
+            step.querySelector(".guide-go").focus({ preventScroll: true });
+            arrived($("#view-quickstart"));
+          }
         }
       } catch (e) { error.textContent = e.message; }
       finally { fields.disabled = false; buttons.forEach((b) => b.disabled = false); doneSaving(save); }
@@ -542,7 +566,7 @@
     const p = providers.providers.find((p) => p.id === "jellytoken" && p.ready && !p.off && !p.account?.signedOut);
     if (view !== "quickstart" || !p) return openConnection();
     guideModels ||= quickstartModels(p);
-    guideModelsOpen = !guideModelsOpen;
+    guideModelsOpen = !guideModelsOpen; guideModels.auto = false;
     guideRevision++; renderQuickstart();
     $("#quickstart [data-step='models'] .guide-go")?.focus({ preventScroll: true });
   };
@@ -597,6 +621,8 @@
       if (!editingKey) return;
       if (guideChecking) return;
       if (!guideKey.trim()) { guideError = t("Paste your API key first"); guideRevision++; renderQuickstart(); document.querySelector("#jelly-guide-key")?.focus({ preventScroll: true }); return; }
+      // only a first connection moves on; replacing a key stays in step 1
+      const go = !connected && scrollOnPurpose(e, 1000);
       guideChecking = true; guideError = "";
       connect.disabled = key.disabled = true; connect.textContent = t("Verifying…");
       key.setAttribute("aria-invalid", "false"); result.dataset.state = "status"; result.setAttribute("role", "status");
@@ -607,8 +633,14 @@
         await loadProviders(); state = await api("state"); renderAgents();
       } catch (e) { guideError = e.message; }
       finally {
-        guideChecking = false; guideRevision++; renderQuickstart();
+        guideChecking = false; guideRevision++;
+        if (go && !guideError) modelsAutoOpened = false; // step 2 opens with its picker
+        renderQuickstart();
         if (guideError && view === "quickstart") document.querySelector("#jelly-guide-key")?.focus({ preventScroll: true });
+        else if (go && !guideError && !guideProgress()?.models) {
+          const step = $("#quickstart [data-step='models']");
+          advanceTo(step, step?.querySelector("#qs-model-picker [data-model]") || step?.querySelector(".guide-go"));
+        }
       }
     };
     const actions = el("div", "qs-key-actions"); actions.append(connect, settings);
@@ -771,22 +803,35 @@
     intro.append(el("p", "qs-tagline", t("Every agent, any model, one connection; keep your existing subscriptions and switch models as needed.")));
     intro.append(el("p", "qs-description", t("Jellytool brings Jellytoken models together in one place, recommends models by task, and quickly connects them to the agents you use; your agents' existing subscriptions and sign-in methods stay unchanged while you switch models as needed.")));
     head.prepend(intro);
-    const pending = [g.source, g.models, g.agent].indexOf(false);
+    const pending = g.unknown ? -1 : [g.source, g.models, g.agent].indexOf(false);
+    // A step's title carries its state in words too: "Done" or "Next step".
+    const titled = (title, index, done) => {
+      const head = el("div", "qs-step-head");
+      head.append(title);
+      if (done || index === pending) head.append(el("span", "qs-step-tag" + (done ? " is-done" : ""), t(done ? "Completed" : "Next step")));
+      return head;
+    };
     for (const [index, step] of [...card.querySelectorAll(".guide-step")].entries()) {
+      const done = index < 3 && step.classList.contains("done");
       step.classList.toggle("is-current", index === pending);
       if (index === pending) step.setAttribute("aria-current", "step");
+      if (done) { const check = svg(CHECK, 14, 2.2); check.classList.add("qs-done-check"); step.querySelector(".guide-done-mark")?.replaceWith(check); }
       if (step.dataset.step === "agent") {
         step.classList.add("qs-original");
         const body = step.querySelector(".guide-body"), title = body.querySelector(":scope > .guide-title"), open = body.querySelector(":scope > .guide-open");
-        if (title && open) {
+        if (title) {
           const titleRow = el("div", "qs-original-title");
-          titleRow.append(title, open);
+          titleRow.append(titled(title, index, done));
+          if (open) titleRow.append(open);
           body.prepend(titleRow);
         }
+        if (index === pending) for (const chip of step.querySelectorAll(".guide-agent:not(:disabled):not(.connected)")) chip.classList.add("qs-chip-next");
         continue;
       }
       const body = step.querySelector(".guide-body"), copy = el("div", "qs-copy"), actions = el("div", "qs-actions");
-      copy.append(...body.querySelectorAll(":scope > .guide-title, :scope > .guide-say"));
+      const title = body.querySelector(":scope > .guide-title");
+      if (title) copy.append(titled(title, index, done));
+      copy.append(...body.querySelectorAll(":scope > .guide-say"));
       actions.append(...body.childNodes);
       const source = actions.querySelector(".jelly-guide-source");
       if (source) {
@@ -818,9 +863,22 @@
     if (say && g.models && !g.unknown) say.textContent = t("{n} models selected", { n: selected.length });
     if (summary.childElementCount) modelStep.querySelector(".qs-copy").append(summary);
     const choose = modelStep.querySelector(".guide-go");
+    // Step 2 next with nothing chosen yet: its picker is open from the start,
+    // once a session, so a reader who folds it away keeps it folded.
+    // Only the first settled view (or the one right after the key connects)
+    // decides; models cleared later leave it folded. Opened this way and
+    // still untouched, it folds once models are saved some other way.
+    const jellytoken = g.ready.find((p) => p.id === "jellytoken");
+    if (!modelsAutoOpened && !g.unknown && (providers || providersEarly?.got)) {
+      modelsAutoOpened = true;
+      if (pending === 1 && jellytoken) { guideModels ||= quickstartModels(jellytoken); guideModelsOpen = true; guideModels.auto = true; }
+    }
+    if (g.models && guideModels?.auto && !guideModels.own.chosen.length) { guideModels = null; guideModelsOpen = false; }
     const expanded = !!guideModels && guideModelsOpen && g.source && !g.unknown;
     choose.textContent = t(expanded ? "Collapse models" : "Choose models");
     choose.setAttribute("aria-expanded", String(expanded));
+    // open, its Save selection is the step's one main action, not the fold
+    if (expanded) choose.classList.remove("primary");
     choose.setAttribute("aria-controls", "qs-model-picker");
     if (expanded) {
       if (guideModels.locale !== locale) guideModels = quickstartModels(g.ready.find((p) => p.id === "jellytoken"), guideModels.own);
@@ -832,6 +890,11 @@
       if (key && !key.disabled) { key.focus({ preventScroll: true }); key.setSelectionRange(focused.selectionStart, focused.selectionEnd); }
     }
     if (focused?.dataset.usageAgent) page.querySelector(".qs-usage-tabs .on")?.focus({ preventScroll: true });
+    if (agentAdvance && g.agent) {
+      const usage = page.querySelector('[data-step="usage"]');
+      if (performance.now() < agentAdvance) advanceTo(usage, usage?.querySelector(".qs-usage-tabs .on"));
+      agentAdvance = 0;
+    }
     guideRendered = guideSnapshot(g);
   };
 })();

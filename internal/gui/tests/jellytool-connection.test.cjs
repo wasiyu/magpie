@@ -38,7 +38,7 @@ function fixture(lang, theme) {
     key: { set: false }, keyList: [], models: (w.models || ["m1", "m2"]).map((id) => ({ id, name: id, on: w.chosen.includes(id) })), chosen: w.chosen, noModels: !w.chosen.length, agents: [], fallback: [],
     account: { agent: "jellytoken", agentName: "Jellytoken", agentIcon: "jellytoken", user: "fixture", signedOut: !!w.signedOut, logins: [{ user: "fixture", active: true, on: true }] } });
   const providers = () => ({ providers: [...(w.connected ? [row()] : []), ...(w.extraProviders || [])], presets: [], excluded: [], plugins: [{ id: "jellytoken", pid: "jellytoken", name: "Jellytoken", icon: "jellytoken", single: true, methods: [{ type: "api", label: "API key" }] }], gateway: { running: true, window: true } });
-  const state = () => ({ agents: [...(w.wired ? [{ id: "codex", name: "Codex", icon: "generic", path: "/fixture/codex", wired: true, fields: [{ key: "model", value: "jellytoken/m1", options: [{ value: "jellytoken/m1", ref: "jellytoken/m1", label: "m1" }] }] }] : []), ...(w.extraAgents || [])], profiles: [], served: w.chosen.length + (w.extraProviders || []).reduce((n, p) => n + p.chosen.length, 0), settings: { lang, theme } });
+  const state = () => ({ agents: [...(w.wired || w.offerCodex ? [{ id: "codex", name: "Codex", icon: "generic", path: "/fixture/codex", wired: w.wired, fields: [{ key: "model", value: "jellytoken/m1", options: [{ value: "jellytoken/m1", ref: "jellytoken/m1", label: "m1" }] }] }] : []), ...(w.extraAgents || [])], profiles: [], served: w.chosen.length + (w.extraProviders || []).reduce((n, p) => n + p.chosen.length, 0), settings: { lang, theme } });
   const config = () => ({ baseURL: w.baseURL, api: w.api, signedIn: w.connected });
   w.serve = async (route) => {
     const req = route.request(), u = new URL(req.url());
@@ -68,6 +68,7 @@ function fixture(lang, theme) {
         return json(config());
       }
       if (u.pathname === "/api/jellytool/detect") return json({ results: (body.models?.length ? body.models : ["m1"]).flatMap((model) => ["openai", "responses", "anthropic", "gemini", "decide"].map((protocol) => ({ protocol, model, base: body.baseURL, ok: protocol === "responses", status: protocol === "responses" ? 200 : 404, error: protocol === "responses" ? "" : "HTTP 404" }))) });
+      if (u.pathname === "/api/agents/connect/codex") { w.wired = true; return json(state()); }
       if (u.pathname === "/api/provider/save") { if (w.saveFailure) return json({ error: "fixture save failed" }, 503); w.chosen = body.models || []; return json(providers()); }
     }
     if (u.pathname === "/api/jellytool/config") return json(config());
@@ -87,13 +88,20 @@ function fixture(lang, theme) {
   return w;
 }
 
+// With Jellytoken connected and no model chosen, step 2 is next and its
+// picker is open from the start; this waits for that instead of clicking,
+// since a click would fold it away.
+async function modelsOpen(page) {
+  await page.locator('#quickstart [data-step="models"] .guide-go[aria-expanded="true"]').waitFor();
+}
+
 async function readable(page) {
   const failures = await page.locator("#quickstart").evaluate((root) => {
     const rgb = (s) => { const p = s.match(/[\d.]+/g)?.map(Number) || []; return [p[0] || 0, p[1] || 0, p[2] || 0, p[3] ?? 1]; };
     const over = (a, b) => a.slice(0, 3).map((n, i) => n * a[3] + b[i] * (1 - a[3])).concat(1);
     const bg = (el) => { const chain = []; for (let x = el; x; x = x.parentElement) chain.unshift(x); return chain.reduce((c, e) => over(rgb(getComputedStyle(e).backgroundColor), c), [255, 255, 255, 1]); };
     const light = (c) => c.slice(0, 3).map((n) => n / 255).map((n) => n <= .04045 ? n / 12.92 : ((n + .055) / 1.055) ** 2.4).reduce((sum, n, i) => sum + n * [.2126, .7152, .0722][i], 0);
-    const checks = [...root.querySelectorAll(".guide-h,.qs-tagline,.guide-title,.guide-say,.qs-label,.qs-description,.guide-n,.jelly-rec-head h4,.jelly-rec-group > p,.jelly-model-count,.jelly-model-purpose,.jelly-model-recommended,.qs-model-summary li,.qs-image-section-title,.qs-image-section-description,.qs-image-example code,.mchip.pick,.qs-usage-tabs .opt,.text:not(:disabled)")].filter((e) => e.textContent.trim() && e.getClientRects().length);
+    const checks = [...root.querySelectorAll(".guide-h,.qs-tagline,.guide-title,.guide-say,.qs-label,.qs-description,.guide-n,.jelly-rec-head h4,.jelly-rec-group > p,.jelly-model-count,.jelly-model-purpose,.jelly-model-recommended,.qs-model-summary li,.qs-image-section-title,.qs-image-section-description,.qs-image-example code,.qs-step-tag,.mchip.pick,.qs-usage-tabs .opt,.text:not(:disabled)")].filter((e) => e.textContent.trim() && e.getClientRects().length);
     const result = [];
     for (const e of checks) {
       const background = bg(e), color = over(rgb(getComputedStyle(e).color), background);
@@ -197,6 +205,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal(await guide.locator('button[type="submit"]').isDisabled(), true);
       releaseKey(); w.keyWait = null;
       await guide.locator('[data-step="source"].done').waitFor();
+      assert.equal(await guide.locator('[data-step="models"] .guide-go').getAttribute("aria-expanded"), "true", "step 2 opens with its picker once the key connects");
+      assert.equal(await page.evaluate(() => document.activeElement?.closest(".guide-step")?.dataset.step), "models", "connecting the key takes keyboard focus on to step 2");
+      assert.equal(await guide.locator('[data-step="models"] .qs-step-tag:not(.is-done)').textContent(), await tr("Next step"), "step 2 is named as the next step");
+      assert.equal(await guide.locator('[data-step="source"] .qs-step-tag.is-done').textContent(), await tr("Completed"));
       assert.equal(await guide.locator('[data-step="source"] .qs-copy .guide-say').first().textContent(), "Jellytoken", "the connected provider remains visible in the original step copy");
       assert.equal(await guide.locator('[data-step="source"] #jelly-guide-saved-key').inputValue(), "••••••••••••", "a saved key is shown only as a mask");
       assert.equal(await guide.locator('[data-step="source"] #jelly-guide-saved-key').isDisabled(), true, "the saved key is read-only until replacement is requested");
@@ -251,8 +263,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal(await guide.locator('[data-step="models"].done').count(), 1);
       assert.equal(await guide.locator('[data-step="routing"]').count(), 0);
       w.wired = true; await page.evaluate(() => load(true));
-      assert.deepEqual(await guide.locator(".guide-step.done .guide-number").allTextContents(), ["1", "2", "3"], "completion keeps the original step numbers");
-      assert.equal(await guide.locator(".guide-step.done .guide-done-mark").count(), 3, "completion adds a separate status mark beside every step number");
+      assert.equal(await guide.locator(".guide-step.done .guide-tick .qs-done-check").count(), 3, "a finished step's circle holds a check mark");
+      assert.equal(await guide.locator(".guide-step.done .guide-number").evaluateAll((ns) => ns.every((n) => !n.getClientRects().length)), true, "the check takes the number's place");
+      assert.deepEqual(await guide.locator(".guide-step.done .qs-step-tag.is-done").allTextContents(), Array(3).fill(await tr("Completed")), "a finished step says so in words beside its title");
+      assert.equal(await guide.locator(".qs-step-tag:not(.is-done)").count(), 0, "no step is named next once setup is complete");
       assert.equal(await guide.locator('[data-step="agent"] .guide-agent.connected').count(), 1, "connected Agents stay visible in the original step");
       assert.equal(await guide.locator('[data-step="agent"] .guide-agent.connected').isDisabled(), false, "connected Agent chips can be opened to disconnect from quick start");
       assert.equal(await guide.locator('[data-step="agent"] .qs-original-title .guide-open').count(), 1, "the Agents page action stays aligned with the step title");
@@ -412,12 +426,16 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const savedAtModelStep = async (ids) => {
         await page.waitForFunction(() => document.querySelector("#quickstart")?.getAttribute("aria-busy") !== "true");
         assert.deepEqual(await savedModels.allTextContents(), savedOrder(ids), "saved models remain visible in task-tier order after the picker closes");
-        assert.equal(await choose.evaluate((b) => document.activeElement === b), true, "saving returns keyboard focus to Choose models");
-        const position = await choose.evaluate((b) => {
+        // Models saved with no agent connected yet: step 3 is next, and the
+        // reader is taken there. Clearing every model stays at step 2.
+        const next = ids.length ? guide.locator('[data-step="agent"]') : choose;
+        assert.equal(await next.evaluate((b) => document.activeElement === b || b.contains(document.activeElement)), true, ids.length ? "saving moves keyboard focus on to step 3" : "clearing returns keyboard focus to Choose models");
+        if (ids.length) assert.equal(await guide.locator(".is-current").getAttribute("data-step"), "agent");
+        const position = await next.evaluate((b) => {
           const step = b.closest('.guide-step'), v = b.closest('.view');
           return { top: step.getBoundingClientRect().top - v.getBoundingClientRect().top, remaining: v.scrollHeight - v.clientHeight - v.scrollTop, height: v.clientHeight };
         });
-        assert(position.top >= -1 && position.top < position.height / 3 && (position.top <= 2 || position.remaining <= 1), `saving locates the model step as high as the view allows (${JSON.stringify(position)})`);
+        assert(position.top >= -1 && position.top < position.height / 3 && (position.top <= 2 || position.remaining <= 1), `saving locates the next step as high as the view allows (${JSON.stringify(position)})`);
         await readable(page);
         if (process.env.ARTIFACT_DIR && lang === "zh" && ids.length === 4) {
           await page.screenshot({ animations: "disabled", path: path.join(process.env.ARTIFACT_DIR, `${engine}-${lang}-${width}-${theme}-saved-models.png`) });
@@ -719,7 +737,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       let release; w.modelsWait = new Promise((resolve) => { release = resolve; });
       await page.route("**/*", w.serve);
       await page.goto("http://jellytool.fixture/?view=quickstart");
-      await page.locator('#quickstart [data-step="models"] .guide-go').click();
+      await modelsOpen(page);
       const picker = page.locator(".qs-model-picker");
       await picker.locator('button[data-category="simple"]').click();
       assert.equal(await picker.locator('[data-kind="simple"] [aria-pressed="true"]').count(), 0, "bulk selection waits for the API result");
@@ -767,7 +785,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     await page.route("**/*", w.serve);
     await page.goto("http://jellytool.fixture/?view=quickstart");
     const choose = page.locator('#quickstart [data-step="models"] .guide-go');
-    await choose.click();
+    await modelsOpen(page);
     const picker = page.locator(".qs-model-picker");
     assert.equal(await picker.locator('[data-kind="daily"] [data-model="gpt-custom"]').count(), 1);
     assert.equal(await picker.locator('[data-model^="gpt-6"]').count(), 0);
@@ -775,7 +793,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     assert.equal(await picker.locator('[data-model="gpt-custom"]').getAttribute("aria-pressed"), "false");
     assert.equal(await page.locator("#status").textContent(), await page.evaluate(() => t("Please enable model access in Jellytoken first.")));
     w.modelConfig = { version: 1, tiers: { complex: [{ id: "custom-model", recommended: true, name: "My model" }], daily: [], simple: [] } };
-    await page.reload(); await choose.click();
+    await page.reload(); await modelsOpen(page);
     assert.equal(await picker.locator('[data-kind="complex"] [data-model="custom-model"]').count(), 1);
     assert.equal(await picker.locator('[data-model="gpt-custom"]').count(), 0, "a reload reads the edited configuration");
     await picker.locator('button[data-category="complex"]').click();
@@ -793,7 +811,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       w.models = ["deepseek-v4-pro", "deepseek-v4-pro-0813", "deepseek-v4.1-flash", "deepseek-v4.1-flash-1017"];
       await page.route("**/*", w.serve);
       await page.goto("http://jellytool.fixture/?view=quickstart");
-      await page.locator('#quickstart [data-step="models"] .guide-go').click();
+      await modelsOpen(page);
       const picker = page.locator(".qs-model-picker");
       for (const [tier, id] of [["complex", "deepseek-v4-pro-0813"], ["daily", "deepseek-v4.1-flash-1017"]]) {
         const card = picker.locator(`[data-kind="${tier}"] [data-model="${id}"]`);
@@ -802,6 +820,48 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       }
       assert.equal(await picker.locator('[data-model="deepseek-v4-pro"], [data-model="deepseek-v4.1-flash"]').count(), 0);
       assert.deepEqual(w.posts, [], "selecting dated recommendations stays a draft");
+    });
+  }
+}
+
+// Each step finished by the reader's own action takes them to the next one;
+// background reads open nothing again and move nothing.
+for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
+  for (const motion of ["reduce", "no-preference"]) for (const lang of ["en", "zh"]) {
+    test(`${engine} ${lang} motion=${motion}: Quick Start moves on to the next step`, async (t) => {
+      const { context, page } = await newPage(engine, { viewport: { width: 1100, height: 700 }, reducedMotion: motion });
+      t.after(() => closePage(context));
+      const w = fixture(lang, "light"), errors = []; w.connected = true; w.offerCodex = true; w.models = ["gpt-6.1-sol", "m1"];
+      page.on("pageerror", (e) => errors.push(e.message));
+      await page.route("**/*", w.serve);
+      await page.goto("http://jellytool.fixture/?view=quickstart");
+      const guide = page.locator("#quickstart"), choose = guide.locator('[data-step="models"] .guide-go');
+      await modelsOpen(page);
+      await page.waitForFunction(() => document.querySelector("#quickstart")?.getAttribute("aria-busy") === "false");
+      assert.equal(await guide.locator(".is-current").getAttribute("data-step"), "models");
+      assert.deepEqual(await guide.locator('[data-step="models"] .primary').allTextContents(), [await page.evaluate(() => t("Save selection"))], "with the picker open, Save selection is step 2's one main action");
+      assert.equal(await page.evaluate(() => document.activeElement === document.body && document.querySelector("#view-quickstart").scrollTop), 0, "opening the page neither moves focus nor scrolls");
+      await choose.click();
+      assert.equal(await choose.getAttribute("aria-expanded"), "false", "folding the picker away works at the first click");
+      await page.evaluate(() => load(true));
+      await page.waitForFunction(() => document.querySelector("#quickstart")?.getAttribute("aria-busy") !== "true");
+      assert.equal(await choose.getAttribute("aria-expanded"), "false", "a background read does not open it again");
+      await choose.click();
+      const picker = guide.locator(".qs-model-picker"), card = picker.locator('[data-model="gpt-6.1-sol"]');
+      await card.click(); await picker.locator('[data-model="gpt-6.1-sol"][aria-pressed="true"]').waitFor();
+      await picker.getByRole("button", { name: await page.evaluate(() => t("Save selection")), exact: true }).click();
+      const chip = guide.locator('[data-step="agent"] .guide-agent[data-id="codex"]');
+      await page.waitForFunction(() => document.activeElement?.matches('#quickstart [data-step="agent"] .guide-agent[data-id="codex"]'));
+      assert.equal(await guide.locator(".is-current").getAttribute("data-step"), "agent", "saved models make step 3 the next one");
+      assert.equal(await chip.evaluate((b) => b.classList.contains("qs-chip-next")), true, "the agent to connect stands out");
+      assert.equal(await guide.locator('[data-step="agent"]').evaluate((e) => getComputedStyle(e).animationName), motion === "reduce" ? "none" : "qs-arrive", "the step is lit briefly, unless motion is reduced");
+      await chip.click();
+      await page.waitForFunction(() => document.activeElement?.matches('#quickstart [data-step="usage"] [role="tab"][aria-selected="true"]'));
+      assert.equal(await guide.locator(".is-current").count(), 0, "with every step done, none is named next");
+      const usage = await guide.locator('[data-step="usage"]').evaluate((e) => { const v = e.closest(".view"); return e.getBoundingClientRect().top - v.getBoundingClientRect().top; });
+      assert(usage >= -1 && usage < 200, `connecting an agent brings its usage guide into view (${usage})`);
+      await readable(page);
+      assert.deepEqual(errors, []);
     });
   }
 }

@@ -1760,9 +1760,11 @@ including the current tab. Reopening the directory uses that same selection.
 Save selection commits the complete set once and waits for authoritative provider
 and state reads before closing, so a quick reopening uses the saved picks. Late
 price metadata updates do not replace an active card; the next user action uses
-the updated ordering. Save returns to Get started, locates the collapsed model
-step near the top of the view and focuses Choose models. Both recommendation and
-directory saves do this after the saved state has been read. The model step
+the updated ordering. Save returns to Get started once the saved state has
+been read, from the recommendations and from the directory alike. With models
+saved and no Agent connected yet, it moves on to step 3 (see "Moving on to the
+next step" below); otherwise it locates the collapsed model step near the top
+of the view and focuses Choose models. The model step
 shows saved model names in wrapping labels, including directory-only choices;
 background reads update this list even when the selection count stays the same.
 Failed saves retain the draft for retry and leave the saved labels unchanged.
@@ -2096,9 +2098,28 @@ Collapsing retains the draft and active tab; reopening resumes the same model
 selection. Cancel and Save end the selection session. The three configuration steps
 stay visible; only the first unfinished configuration step has a primary action,
 and a completed page keeps
-all configuration actions. Configured steps retain their original numbers and
-show a separate green status dot; configuration actions remain available for
-editing. The model picker's Browse more models action keeps its full label and
+all configuration actions. The next unfinished step's row is lit (accent
+background, a bar at its start and a ringed number) and its title carries a
+**Next step** tag; at step 3 its connectable Agent chips are outlined
+(`qs-chip-next`). A configured step's circle turns green with a check in place
+of its number, its title is muted and tagged **Completed**; configuration
+actions remain available for editing.
+
+Moving on to the next step: only a step finished by the reader's own action in
+Get started moves the page, through `advanceTo` in `jellytool.js`, which goes
+through the shell's scroll guard (`scrollOnPurpose` at the event,
+`readerScrolls` and `arrived` after success). The next step is scrolled to the
+top of the view, focused and lit once by a 1.4s outline (`qs-arrive`, none
+under reduced motion). A first key verified moves to step 2, its picker open
+and the first model card focused; a key replacement stays in step 1. Saved
+models with no Agent connected move to step 3, focusing the first connectable
+chip (or the step). An Agent connected from a step-3 chip moves to the usage
+step and focuses its tab. Background reads and changes made elsewhere never
+move the page. Step 2's picker is open by default when the first settled view
+of the session (or the one right after the key connects) has step 2 next; it
+then never opens by itself again, so folding it away or clearing every model
+leaves it folded. A picker opened this way and still untouched folds once
+models are saved another way, such as the connection editor. The model picker's Browse more models action keeps its full label and
 arrow, with its own row on narrow windows. The key has a visible label, Enter submission,
 inline error and busy states. Unknown provider state shows a matching skeleton;
 a failed read exposes an explicit retry. Identical background reads retain the
