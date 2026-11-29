@@ -1714,11 +1714,21 @@ the lock waits (up to 30s) for that id's mutex to exist
 lets Wails notify the running app, which shows its window (nothing for
 `tray`), and exits. Asking before the mutex exists would let the second launch
 take it and the starting app exit instead. The Mac reopens the app through
-LaunchServices; Linux keeps the lock's error. Open at login's Windows Run
-value is named by `product.ID` (`jellytool`; `magpie` for magpie), so the two
-never start or remove each other's. A Jellytool start moves a `magpie` value
-an older build wrote for this same exe to `jellytool`, with Task Manager's
-switch for it (`autostart.Refresh`, Windows only); a real magpie's is left.
+LaunchServices; Linux keeps the lock's error. Open at login is the
+product's own record on every system, so the two never start or remove each
+other's: the Windows Run value is named by `product.ID` (`jellytool`;
+`magpie` for magpie), the Mac launch agent by `product.LaunchLabel`
+(`com.jellytoken.jellytool`; `com.yetone.magpie`), and the Linux autostart
+entry is `<product.ID>.desktop`. The background service follows them
+(`daemon.Name`, `com.jellytoken.jellytool.serve`). A Jellytool start
+(`autostart.Refresh`) takes over a record an older build wrote under
+magpie's name for a program named jellytool: the `magpie` Run value with Task
+Manager's switch for it, the `com.yetone.magpie` launch agent (one switched
+off under Login Items stays off: no new record is written), and the
+`magpie.desktop` entry. Turning Open at login on or off removes such a record too, so two never open two copies; one whose new record can't be checked for stays.
+A real magpie's is never touched. A service an older Jellytool installed
+under `com.yetone.magpie.serve` (`jellytool daemon install` in a terminal)
+is not taken over.
 
 
 Jellytool's recommendation picker lives only in Get started's model step.

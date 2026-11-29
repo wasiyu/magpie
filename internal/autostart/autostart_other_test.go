@@ -13,6 +13,8 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+
+	"github.com/yetone/magpie/internal/product"
 )
 
 // sandbox gives a test a home of its own and system folders of its own,
@@ -95,7 +97,7 @@ func TestSetThenTruncatedRecordReadsAsOff(t *testing.T) {
 // no path of this copy's is written over the one the package keeps.
 func TestSystemEntryIsTheOneTheSwitchReaches(t *testing.T) {
 	sys := sandbox(t)
-	pkg := filepath.Join(sys, "autostart", "magpie.desktop")
+	pkg := filepath.Join(sys, "autostart", entryName)
 	writeEntry(t, pkg, shipped)
 	if got := Enabled(); got != On {
 		t.Fatalf("the package's entry opens magpie at login, and Open at login reads %s", got)
@@ -211,8 +213,8 @@ func TestTheEntryThatCountsIsTheDesktops(t *testing.T) {
 	} {
 		for _, f := range []struct{ path, body string }{
 			{record(), c.user},
-			{filepath.Join(first, "autostart", "magpie.desktop"), c.first},
-			{filepath.Join(second, "autostart", "magpie.desktop"), c.second},
+			{filepath.Join(first, "autostart", entryName), c.first},
+			{filepath.Join(second, "autostart", entryName), c.second},
 		} {
 			if f.body == "" {
 				if err := os.Remove(f.path); err != nil && !os.IsNotExist(err) {
@@ -237,17 +239,17 @@ func TestTheEntryThatCountsIsTheDesktops(t *testing.T) {
 func TestSystemFoldersAreXDGConfigDirs(t *testing.T) {
 	sys := sandbox(t)
 	t.Setenv("XDG_CONFIG_DIRS", "")
-	if got, want := systemRecords(), []string{"/etc/xdg/autostart/magpie.desktop"}; !slices.Equal(got, want) {
+	if got, want := systemRecords(), []string{"/etc/xdg/autostart/" + entryName}; !slices.Equal(got, want) {
 		t.Errorf("XDG_CONFIG_DIRS unset: %q, want %q", got, want)
 	}
-	writeEntry(t, filepath.Join(sys, "autostart", "magpie.desktop"), shipped)
+	writeEntry(t, filepath.Join(sys, "autostart", entryName), shipped)
 	t.Chdir(t.TempDir())
 	rel := filepath.Join("etc", "xdg")
-	writeEntry(t, filepath.Join(rel, "autostart", "magpie.desktop"), shipped+"Hidden=true\n")
+	writeEntry(t, filepath.Join(rel, "autostart", entryName), shipped+"Hidden=true\n")
 	file := filepath.Join(t.TempDir(), "xdg")
 	writeEntry(t, file, "")
 	shut := filepath.Join(t.TempDir(), "xdg")
-	writeEntry(t, filepath.Join(shut, "autostart", "magpie.desktop"), shipped+"Hidden=true\n")
+	writeEntry(t, filepath.Join(shut, "autostart", entryName), shipped+"Hidden=true\n")
 	if err := os.Chmod(filepath.Join(shut, "autostart"), 0); err != nil {
 		t.Fatal(err)
 	}
@@ -272,7 +274,7 @@ func TestSystemFoldersAreXDGConfigDirs(t *testing.T) {
 			t.Errorf("on, %s in XDG_CONFIG_DIRS before the system's entry: %v, %s", c.name, err, Enabled())
 		}
 	}
-	if err := os.Remove(filepath.Join(sys, "autostart", "magpie.desktop")); err != nil {
+	if err := os.Remove(filepath.Join(sys, "autostart", entryName)); err != nil {
 		t.Fatal(err)
 	}
 	user := filepath.Dir(filepath.Dir(record()))
@@ -302,7 +304,7 @@ func TestSystemFoldersAreXDGConfigDirs(t *testing.T) {
 // (NixOS has no /bin/true).
 func TestOffIsAnEntryEverySessionReads(t *testing.T) {
 	sys := sandbox(t)
-	writeEntry(t, filepath.Join(sys, "autostart", "magpie.desktop"), shipped)
+	writeEntry(t, filepath.Join(sys, "autostart", entryName), shipped)
 	if err := Set(false); err != nil {
 		t.Fatal(err)
 	}
@@ -313,7 +315,7 @@ func TestOffIsAnEntryEverySessionReads(t *testing.T) {
 	if !strings.HasPrefix(string(b), "[Desktop Entry]\n") {
 		t.Errorf("does not start with its group, as GLib needs:\n%s", b)
 	}
-	for _, key := range []string{"Type=Application", "Name=magpie", "Hidden=true"} {
+	for _, key := range []string{"Type=Application", "Name=" + product.Name, "Hidden=true"} {
 		if !regexp.MustCompile(`(?m)^` + key + `$`).Match(b) {
 			t.Errorf("no %s:\n%s", key, b)
 		}
@@ -343,7 +345,7 @@ const linkEntry = "[Desktop Entry]\nType=Link\nName=magpie\nURL=https://github.c
 // one, and off left magpie opening there.
 func TestAPackagesEntryThatOpensNothingHere(t *testing.T) {
 	sys := sandbox(t)
-	pkg := filepath.Join(sys, "autostart", "magpie.desktop")
+	pkg := filepath.Join(sys, "autostart", entryName)
 	for _, c := range []struct {
 		name, body string
 		hidden     bool // off hides it
@@ -390,7 +392,7 @@ func TestAPackagesEntryThatOpensNothingHere(t *testing.T) {
 // written through the same way.
 func TestALinkedEntryIsReplacedNotWrittenThrough(t *testing.T) {
 	sys := sandbox(t)
-	pkg := filepath.Join(sys, "autostart", "magpie.desktop")
+	pkg := filepath.Join(sys, "autostart", entryName)
 	home := os.Getenv("HOME")
 	const launcher = "[Desktop Entry]\nType=Application\nName=magpie\nExec=/home/u/.local/bin/magpie\nIcon=magpie\n"
 	app := filepath.Join(home, ".local", "share", "applications", "magpie.desktop")
@@ -458,7 +460,7 @@ func TestALinkedEntryIsReplacedNotWrittenThrough(t *testing.T) {
 // a folder stays.
 func TestWhatIsNoEntry(t *testing.T) {
 	sys := sandbox(t)
-	pkg := filepath.Join(sys, "autostart", "magpie.desktop")
+	pkg := filepath.Join(sys, "autostart", entryName)
 	if err := os.MkdirAll(filepath.Dir(record()), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -518,7 +520,7 @@ func TestAnUnreadableEntry(t *testing.T) {
 		t.Skip("root reads any file")
 	}
 	sys := sandbox(t)
-	pkg := filepath.Join(sys, "autostart", "magpie.desktop")
+	pkg := filepath.Join(sys, "autostart", entryName)
 	writeEntry(t, pkg, shipped)
 	writeEntry(t, record(), shipped)
 	if err := os.Chmod(record(), 0); err != nil {
@@ -559,7 +561,7 @@ func TestAnUnreadableEntry(t *testing.T) {
 // why, and Open at login is not taken to read off.
 func TestAFailedReadIsUnknown(t *testing.T) {
 	sys := sandbox(t)
-	writeEntry(t, filepath.Join(sys, "autostart", "magpie.desktop"), shipped)
+	writeEntry(t, filepath.Join(sys, "autostart", entryName), shipped)
 	if err := Set(false); err != nil {
 		t.Fatal(err)
 	}

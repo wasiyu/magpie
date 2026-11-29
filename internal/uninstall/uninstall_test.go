@@ -15,7 +15,17 @@ import (
 	"github.com/yetone/magpie/internal/agent"
 	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/library"
+	"github.com/yetone/magpie/internal/product"
 )
+
+// systemSteps are what System does, in order: Jellytool leaves out what
+// only magpie registers (Magpie.lnk, magpie:// links, HKCU\Software\magpie).
+func systemSteps() []string {
+	if product.Jellytool {
+		return []string{"service", "autostart", "pii"}
+	}
+	return []string{"service", "autostart", "shortcut", "scheme", "pii", "install folder"}
+}
 
 // fakes puts a fake in for everything Run asks of the system, and records
 // what it was asked, in order.
@@ -25,9 +35,9 @@ func fakes(t *testing.T, list []*agent.Agent, isWired map[string]bool, failing m
 	wasAgents, wasWired, wasDisconnect := agents, wired, disconnectOne
 	wasFailover, wasLeftovers, wasPort, wasRestart := endFailover, endLeftovers, portRollouts, restartCodexApp
 	wasService, wasAutostart, wasShortcut, wasScheme, wasPII, wasExe := removeService, autostartOff, removeShortcut, removeScheme, endPII, executable
-	wasForget := forgetInstall
+	wasForget, wasOwn := forgetInstall, removeOwn
 	t.Cleanup(func() {
-		forgetInstall = wasForget
+		forgetInstall, removeOwn = wasForget, wasOwn
 		agents, wired, disconnectOne = wasAgents, wasWired, wasDisconnect
 		endFailover, endLeftovers, portRollouts, restartCodexApp = wasFailover, wasLeftovers, wasPort, wasRestart
 		removeService, autostartOff, removeShortcut, removeScheme, endPII, executable = wasService, wasAutostart, wasShortcut, wasScheme, wasPII, wasExe
@@ -58,6 +68,7 @@ func fakes(t *testing.T, list []*agent.Agent, isWired map[string]bool, failing m
 	removeScheme = func(string) error { did = append(did, "scheme"); return nil }
 	endPII = step("pii")
 	forgetInstall = step("install folder")
+	removeOwn = func() ([]string, error) { return nil, nil }
 	executable = func() (string, error) { return "/opt/magpie/magpie", nil }
 	return &did
 }
@@ -93,7 +104,7 @@ func TestRunOrder(t *testing.T) {
 
 	r := Run(context.Background())
 
-	want := []string{"service", "autostart", "shortcut", "scheme", "pii", "install folder", "failover", "disconnect codex", "disconnect claude", "leftovers", "rollouts", "codex app"}
+	want := append(systemSteps(), "failover", "disconnect codex", "disconnect claude", "leftovers", "rollouts", "codex app")
 	if !slices.Equal(*did, want) {
 		t.Fatalf("did %q, want %q", *did, want)
 	}
@@ -121,7 +132,7 @@ func TestKeepData(t *testing.T) {
 
 	r := KeepData(context.Background())
 
-	want := []string{"service", "autostart", "shortcut", "scheme", "pii", "install folder", "failover", "disconnect codex", "leftovers", "rollouts", "codex app"}
+	want := append(systemSteps(), "failover", "disconnect codex", "leftovers", "rollouts", "codex app")
 	if !slices.Equal(*did, want) {
 		t.Fatalf("did %q, want %q", *did, want)
 	}

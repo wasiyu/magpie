@@ -10,5 +10,8 @@ const (
 	Name               = "Jellytoken助手"
 	Website            = "https://www.jellytoken.com/"
 	DataName           = "jellytool-data"
-	MarkerName         = ".jellytool-portable"
+	// LaunchLabel names the Mac launch agents (open at login, and
+	// LaunchLabel+".serve" for the service), so two products never share one.
+	LaunchLabel = "com.jellytoken.jellytool"
+	MarkerName  = ".jellytool-portable"
 )

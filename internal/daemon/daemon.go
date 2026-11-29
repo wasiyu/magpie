@@ -25,10 +25,13 @@ import (
 	"github.com/yetone/magpie/internal/edit"
 	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/proc"
+	"github.com/yetone/magpie/internal/product"
 )
 
-// Name is the service's name: magpie.service, com.yetone.magpie.serve.
-const Name = "magpie"
+// Name is the service's name: magpie.service, com.yetone.magpie.serve
+// (jellytool.service, com.jellytoken.jellytool.serve in Jellytool, so the
+// two products' services are never each other's).
+const Name = product.ID
 
 // Status is what the system says of the service.
 type Status struct {

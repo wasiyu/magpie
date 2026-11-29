@@ -7,14 +7,16 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/yetone/magpie/internal/product"
 )
 
 // launchd runs the service as a launch agent of the user's: started at
 // login, and again when it stops with a failure.
 type launchd struct{}
 
-// Label is the launch agent's; the tray's at login is com.yetone.magpie.
-const Label = "com.yetone.magpie.serve"
+// Label is the launch agent's; the tray's at login is product.LaunchLabel.
+const Label = product.LaunchLabel + ".serve"
 
 func home() string {
 	h, _ := os.UserHomeDir()
@@ -25,7 +27,7 @@ func (launchd) file() string {
 	return filepath.Join(home(), "Library", "LaunchAgents", Label+".plist")
 }
 
-func logFile() string { return filepath.Join(home(), "Library", "Logs", "magpie", "serve.log") }
+func logFile() string { return filepath.Join(home(), "Library", "Logs", product.ID, "serve.log") }
 
 func (launchd) logs() string { return "tail -f " + strconv.Quote(logFile()) }
 

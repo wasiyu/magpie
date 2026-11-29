@@ -34,6 +34,7 @@ import (
 	"github.com/yetone/magpie/internal/library"
 	"github.com/yetone/magpie/internal/pii"
 	"github.com/yetone/magpie/internal/proc"
+	"github.com/yetone/magpie/internal/product"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/shortcut"
 	"github.com/yetone/magpie/internal/update"
@@ -90,6 +91,7 @@ var (
 	removeScheme   = unregisterScheme
 	endPII         = pii.Remove
 	forgetInstall  = update.ForgetInstallDir
+	removeOwn      = library.RemoveOwnServers
 	executable     = os.Executable
 	wired          = (*agent.Agent).Wired
 	disconnectOne  = disconnect
@@ -141,6 +143,20 @@ func Agents(ctx context.Context, r *Report) {
 		r.Agents = append(r.Agents, d)
 		codex = true
 	}
+	// Jellytool's own MCP servers run the Jellytool program, which goes
+	// next: every agent given one would fail to start it from then on. A
+	// library that can't be read is said but holds nothing back: which
+	// agents have them can't be told, and every try again would fail the
+	// same way, leaving the user no way to uninstall.
+	if names, err := removeOwn(); errors.Is(err, library.ErrUnreadable) {
+		r.Kept = append(r.Kept, Done{What: "jellytool-image (MCP)", Err: err.Error() + ", so it may still be in your agents' MCP settings: remove it there by hand"})
+	} else if len(names) > 0 || err != nil {
+		d := Done{What: strings.Join(names, ", ") + " (MCP)"}
+		if err != nil {
+			d.Err = err.Error()
+		}
+		r.Agents = append(r.Agents, d)
+	}
 	// the threads Codex ran on magpie's models open without magpie
 	portRollouts(10 * time.Second)
 	if codex {
@@ -170,19 +186,30 @@ func disconnect(a *agent.Agent) error {
 // service, opening at login, its Start menu shortcut and links.
 func System(r *Report) {
 	exe, _ := executable()
-	for _, s := range []struct {
+	type step struct {
 		what string
 		do   func() error
-	}{
+	}
+	steps := []step{
 		{"background service", removeService},
 		{"open at login", autostartOff},
-		{"Start menu shortcut", func() error { return removeShortcut(exe) }},
-		{"magpie:// links", func() error { return removeScheme(exe) }},
-		{"privacy model's helper", endPII},
+	}
+	// Jellytool writes none of the rest: its installer makes and removes
+	// its shortcuts, and it registers no links or install folder. Those
+	// names (Magpie.lnk, magpie://, HKCU\Software\magpie) are magpie's,
+	// and a Jellytool uninstalled beside a magpie must leave them be.
+	if !product.Jellytool {
+		steps = append(steps,
+			step{"Start menu shortcut", func() error { return removeShortcut(exe) }},
+			step{"magpie:// links", func() error { return removeScheme(exe) }})
+	}
+	steps = append(steps, step{"privacy model's helper", endPII})
+	if !product.Jellytool {
 		// Windows: the folder chosen to install in, so a download opened
 		// after this asks again
-		{"install folder record", forgetInstall},
-	} {
+		steps = append(steps, step{"install folder record", forgetInstall})
+	}
+	for _, s := range steps {
 		d := Done{What: s.what}
 		if err := s.do(); err != nil {
 			d.Err = err.Error()

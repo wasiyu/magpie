@@ -11,5 +11,8 @@ const (
 	Name               = "magpie"
 	Website            = "https://usemagpie.ai"
 	DataName           = "data"
-	MarkerName         = ".portable"
+	// LaunchLabel names the Mac launch agents (open at login, and
+	// LaunchLabel+".serve" for the service), so two products never share one.
+	LaunchLabel = "com.yetone.magpie"
+	MarkerName  = ".portable"
 )

@@ -61,11 +61,11 @@ func RunJellytool(version string, showMain bool) error {
 		return errors.New(product.Name + " is already running or its data directory cannot be locked")
 	}
 	defer unlock()
-	if runtime.GOOS == "windows" {
-		// a login start an older Jellytool wrote under magpie's name
-		if err := autostart.Refresh(); err != nil {
-			log.Println("open at login:", err)
-		}
+	// a login start an older Jellytool wrote under magpie's name (its Run
+	// value on Windows, its launch agent's label on the Mac) becomes
+	// Jellytool's own
+	if err := autostart.Refresh(); err != nil {
+		log.Println("open at login:", err)
 	}
 	if err := ensureJellytoolModelConfig(); err != nil {
 		return err

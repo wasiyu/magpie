@@ -12,16 +12,26 @@ import (
 
 	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/edit"
+	"github.com/yetone/magpie/internal/product"
 )
 
+// entryName is the product's own entry, so Jellytool's Open at login never
+// starts or removes magpie's (or the other way round).
+const entryName = product.ID + ".desktop"
+
+// legacyEntry is the name Jellytool wrote before it had its own: magpie's.
+const legacyEntry = "magpie.desktop"
+
 // record is the user's own autostart entry, the one magpie writes.
-func record() string {
+func record() string { return userEntry(entryName) }
+
+func userEntry(name string) string {
 	dir := appdir.Getenv("XDG_CONFIG_HOME")
 	if dir == "" {
 		home, _ := os.UserHomeDir()
 		dir = filepath.Join(home, ".config")
 	}
-	return filepath.Join(dir, "autostart", "magpie.desktop")
+	return filepath.Join(dir, "autostart", name)
 }
 
 // systemRecords are the system's entries of the same name, one in each
@@ -47,7 +57,7 @@ func systemRecords() []string {
 		if fi, err := os.Stat(dir); err == nil && ownErr == nil && os.SameFile(fi, own) {
 			continue
 		}
-		out = append(out, filepath.Join(dir, "magpie.desktop"))
+		out = append(out, filepath.Join(dir, entryName))
 	}
 	return out
 }
@@ -159,6 +169,15 @@ func system() (map[string]string, error) {
 // goes, and no path of this copy's is written over the one the system's
 // entry names, which its package keeps current.
 func enable(exe string) error {
+	if err := enableEntry(exe); err != nil {
+		return err
+	}
+	// an older Jellytool's entry under magpie's name would open a second
+	// copy at login beside this one
+	return removeLegacy()
+}
+
+func enableEntry(exe string) error {
 	sys, err := system()
 	if err != nil {
 		return err
@@ -168,7 +187,7 @@ func enable(exe string) error {
 	}
 	// the Exec key's quoting: in double quotes, \ " ` $ escaped
 	q := strings.NewReplacer(`\`, `\\`, `"`, `\"`, "`", "\\`", `$`, `\$`).Replace(exe)
-	return writeRecord("[Desktop Entry]\nType=Application\nName=magpie\nComment=one place to pick every agent's model\n" +
+	return writeRecord("[Desktop Entry]\nType=Application\nName=" + product.Name + "\nComment=one place to pick every agent's model\n" +
 		"Exec=\"" + q + "\" " + Arg + "\nTerminal=false\nX-GNOME-Autostart-enabled=true\n")
 }
 
@@ -178,6 +197,9 @@ func enable(exe string) error {
 // entry off. That includes one switched off GNOME's way, which systemd's
 // generator (KDE's, COSMIC's) still starts.
 func disable() error {
+	if err := removeLegacy(); err != nil {
+		return err
+	}
 	sys, err := system()
 	if err != nil {
 		return err
@@ -195,7 +217,7 @@ func disable() error {
 // find, such as a store path collected since; MATE's passes over one with
 // no Exec. true is on every system, and COSMIC's session without systemd,
 // which reads no Hidden, starts it in magpie's place.
-const hiddenEntry = "[Desktop Entry]\nType=Application\nName=magpie\nExec=true\nHidden=true\n"
+const hiddenEntry = "[Desktop Entry]\nType=Application\nName=" + product.Name + "\nExec=true\nHidden=true\n"
 
 // writeRecord writes the user's entry where the desktop reads it. A link
 // there (to magpie's launcher, the usual way to have an app open at
@@ -238,8 +260,66 @@ func removeRecord() error {
 	return nil
 }
 
-// refresh: nothing an older magpie wrote here needs writing again
-func refresh() error { return nil }
+// refresh: an entry an older Jellytool wrote under magpie's name becomes
+// Jellytool's own, as it was (on, or switched off GNOME's way); nothing
+// else an older magpie wrote here needs writing again.
+func refresh() error {
+	b, ok := legacyOurs()
+	if !ok {
+		return nil
+	}
+	if _, err := os.Lstat(record()); os.IsNotExist(err) {
+		if err := writeRecord(string(b)); err != nil {
+			return err
+		}
+	} else if err != nil {
+		// it can't be told whether Jellytool's own is there: the legacy
+		// entry stays, so Open at login isn't lost
+		return err
+	}
+	return removeLegacy()
+}
+
+// legacyOurs is the user's entry an older Jellytool wrote under magpie's
+// name, and whether there is one: its Exec runs a program named jellytool.
+// An entry running anything else is magpie's and is never touched. Always
+// false in magpie, whose name that is.
+func legacyOurs() ([]byte, bool) {
+	if !product.Jellytool {
+		return nil, false
+	}
+	p := userEntry(legacyEntry)
+	if linked(p) {
+		return nil, false
+	}
+	b, err := os.ReadFile(p)
+	if err != nil {
+		return nil, false
+	}
+	exe := keys(b)["Exec"]
+	if strings.HasPrefix(exe, `"`) {
+		exe = strings.TrimPrefix(exe, `"`)
+		if i := strings.Index(exe, `"`); i >= 0 {
+			exe = exe[:i]
+		}
+	} else {
+		exe, _, _ = strings.Cut(exe, " ")
+	}
+	if filepath.Base(exe) != product.ID {
+		return nil, false
+	}
+	return b, true
+}
+
+func removeLegacy() error {
+	if _, ok := legacyOurs(); !ok {
+		return nil
+	}
+	if err := os.Remove(userEntry(legacyEntry)); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return nil
+}
 
 // heldBack: nothing here is switched off apart from the record itself
 func heldBack() bool { return false }
