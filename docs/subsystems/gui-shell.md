@@ -1941,8 +1941,16 @@ offers to open Jellytool, through Explorer so an elevated setup doesn't start
 it as administrator. A first install in a mode writes the installing user's
 HKCU Run value `jellytool` = `"<dir>\Jellytool.exe" tray`, the value Settings'
 Open at login reads and turns off; a reinstall or update leaves it as the user
-set it. The uninstaller removes the shortcuts, that user's Run value and Task
-Manager's switch for it. Other users of an all-users install have no login
+set it. The uninstaller first runs `Jellytool.exe uninstall --yes
+--keep-data` (`uninstall.KeepData`): every agent Jellytool connected gets
+back what it had, and Jellytool's own MCP servers (`jellytool-image`) come out
+of them, so no agent is left on a gateway and a program that are gone.
+Settings, providers and keys are kept for an install again. A failure is
+said (`MB_OK`, the details in the log) and the files still go; it is given five minutes (`/TIMEOUT`), and whatever it leaves running is stopped before the files go. Install and
+upgrade never run it. It then removes the files, the shortcuts, that user's
+Run value and Task Manager's switch for it. All of it reaches only the
+uninstalling account: with an all-users install that is the administrator
+who uninstalls, so another user's agents and Run value stay as they were. Other users of an all-users install have no login
 start until they turn it on. `build/jellytool/ico.go` writes the app artwork
 (`jellytool-app.png`) as a .ico of nine sizes; it is the setup's and
 uninstaller's icon, and go-winres links it into `Jellytool.exe` as icon group

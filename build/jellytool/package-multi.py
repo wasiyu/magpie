@@ -516,6 +516,25 @@ FunctionEnd
 
 Section "Uninstall"
   !insertmacro RunStopScript "$INSTDIR" "1"
+  ; Every agent Jellytool connected gets back what it had, and Jellytool's
+  ; own MCP servers (jellytool-image) come out of them, before the program
+  ; they run goes: removing the files alone left agents pointed at a gateway
+  ; and a program that were gone. Settings, providers and keys stay for a
+  ; Jellytool installed again (--keep-data). It reaches the uninstalling
+  ; account's agents only. A failure is said, and never keeps the files the
+  ; user asked to remove. Install and upgrade never run it.
+  ${If} ${FileExists} "$INSTDIR\Jellytool.exe"
+    DetailPrint "正在断开已接入的 Agent 并恢复它们原来的设置（可能需要约 1 分钟）…"
+    ; bounded: its own waits (a Codex turn, the agents' MCP processes) end
+    ; well inside this, and a hang must not hold the uninstall
+    nsExec::ExecToLog /TIMEOUT=300000 '"$INSTDIR\Jellytool.exe" uninstall --yes --keep-data'
+    Pop $0
+    ${If} $0 != 0
+      MessageBox MB_OK|MB_ICONEXCLAMATION "有些 Agent 的设置没能恢复，详情见卸载窗口的「显示细节」。$\r$\n$\r$\n卸载会继续。之后可以在这些 Agent 里手动改回原来的设置；也可以重新安装 Jellytoken助手，在「设置 › 卸载」里再试一次。" /SD IDOK
+    ${EndIf}
+    ; anything it left running would hold the files
+    !insertmacro RunStopScript "$INSTDIR" "1"
+  ${EndIf}
   !insertmacro RemoveFrom "$INSTDIR"
   Delete "$INSTDIR\Uninstall.exe"
   RMDir "$INSTDIR"

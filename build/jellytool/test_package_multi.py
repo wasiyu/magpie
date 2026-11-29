@@ -195,6 +195,23 @@ class PackageMultiTests(unittest.TestCase):
             packager.nsis_script("out.exe", "pkg", "x86")
 
     @unittest.skipUnless(shutil.which("makensis"), "makensis not installed")
+    def test_windows_uninstaller_puts_agents_back_before_removing_the_app(self):
+        script = packager.nsis_script("out.exe", "pkg", "x64")
+        install = script[script.index("\nSection\n"):script.index("SectionEnd")]
+        uninstall = script[script.index('Section "Uninstall"'):]
+        restore = "nsExec::ExecToLog /TIMEOUT=300000 '\"$INSTDIR\\Jellytool.exe\" uninstall --yes --keep-data'"
+        # Once the running copies are stopped, while the program is still there.
+        self.assertLess(uninstall.index('!insertmacro RunStopScript "$INSTDIR" "1"'), uninstall.index(restore))
+        self.assertLess(uninstall.index(restore), uninstall.index('!insertmacro RemoveFrom "$INSTDIR"'))
+        # A failure is said, and the files still go: no Abort between them.
+        between = uninstall[uninstall.index(restore):uninstall.index('!insertmacro RemoveFrom "$INSTDIR"')]
+        self.assertIn("MB_ICONEXCLAMATION", between)
+        self.assertIn("/SD IDOK", between)
+        self.assertNotIn("Abort", between)
+        # It keeps the user's data, and an install or upgrade never runs it.
+        self.assertNotIn("uninstall --yes'", script)
+        self.assertNotIn("Jellytool.exe\" uninstall", install)
+
     def test_windows_installer_script_compiles(self):
         with tempfile.TemporaryDirectory() as folder:
             source = Path(folder) / "pkg"
