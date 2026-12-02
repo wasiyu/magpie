@@ -1180,7 +1180,7 @@ function changeAuth(change) {
     const unlock = await lockAuth()
     try {
       const { all, known } = await readAuthStateAsync()
-      const out = change(all)
+      const out = change(all, known)
       // sign-ins that don't read are never written over with none: a
       // sign-out of one of them waits for the file to be put right
       if (out !== false && (known || Object.keys(all).length > 0)) await writeAuth(all)
@@ -1196,8 +1196,9 @@ function changeAuth(change) {
   return run
 }
 
-async function setAuth(key, info) {
-  await changeAuth((all) => {
+async function setAuth(key, info, check) {
+  await changeAuth((all, known) => {
+    check?.(all[key], known)
     all[key] = info
   })
   forgetAccount(key)
@@ -3704,10 +3705,25 @@ const handlers = {
     if (typeof a?.jellytool !== "function") throw new Error("Jellytoken connection settings are unavailable")
     const key = signInKey("jellytoken", "jellytoken")
     // through the account's proxy, as jellytoolAccountProxy gives it
-    const result = await via.run(p.proxy || "direct", () => inScope("jellytoken", key, () => a.jellytool(authCopy(key), p)))
+    // Setup distinguishes an empty account from an unreadable credential store.
+    // The latter must never invite the user to create a second website key.
+    const saved = readAuthState()
+    if (!saved.known) throw new Error("Could not read the Jellytoken connection")
+    // Only the desktop callback holds this snapshot. Compare it again under
+    // the credential file lock after the network validation finishes.
+    const revision = record => createHash("sha256").update(JSON.stringify(record ?? null)).digest("hex")
+    if (p.action === "loginConfig") {
+      const config = await a.jellytool(structuredClone(saved.all[key]), { action: "config" })
+      return { ...config, revision: revision(saved.all[key]) }
+    }
+    const check = (record, known) => {
+      if (!known || revision(record) !== p.requireRevision) throw new Error("The Jellytoken connection changed during sign-in")
+    }
+    if (p.accountLogin) check(saved.all[key], saved.known)
+    const result = await via.run(p.proxy || "direct", () => inScope("jellytoken", key, () => a.jellytool(structuredClone(saved.all[key]), p)))
     if (result.auth) {
       // setAuth writes the file before it resolves; the caller reads it next
-      await setAuth(key, result.auth)
+      await setAuth(key, result.auth, p.accountLogin ? check : undefined)
       delete result.auth
     }
     return result

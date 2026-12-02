@@ -67,6 +67,18 @@ func TestJellytoolActiveAdapter(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(data, "plugins.json"), []byte(`{"plugins":[{"spec":"evil"}]}`), 0600); err != nil {
 		t.Fatal(err)
 	}
+	// An unreadable store is not a fresh installation: the guide must not
+	// send this user off to create another key. This home starts empty.
+	authPath := filepath.Join(data, "plugin-auth.json")
+	if err := os.WriteFile(authPath, []byte("broken json"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := JellytoolConnection(ctx, map[string]any{"action": "config"}); err == nil {
+		t.Fatal("unreadable credentials were reported as an empty account")
+	}
+	if err := os.Remove(authPath); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := jellytoolAPIKey(ctx, "other", 0, "fixture-key"); err == nil {
 		t.Fatal("other provider admitted")
 	}
@@ -76,6 +88,10 @@ func TestJellytoolActiveAdapter(t *testing.T) {
 	}
 	if saved.Account != "jellytoken" {
 		t.Fatal(saved)
+	}
+	// A browser returning after a manual save must leave that credential alone.
+	if _, err := JellytoolConnection(ctx, map[string]any{"action": "save", "key": "stale-browser-key", "accountLogin": true, "requireRevision": "stale"}); err == nil || !strings.Contains(err.Error(), "connection changed") {
+		t.Fatalf("late browser save: %v", err)
 	}
 	if _, err := NextPrompt(ctx, "jellytoken", 0, nil); err != nil {
 		t.Fatal(err)

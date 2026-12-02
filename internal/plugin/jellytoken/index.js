@@ -1,5 +1,14 @@
 const ID = "jellytoken"
 const ORIGIN = "https://aiservice.jellytoken.com"
+const stagingAPI = "https://pre-aiservice.gamenow.club/v1"
+const stagingKeyError = "This account key requires the Jellytoken staging API. Enter a different key for this endpoint."
+
+function stagingFetch(input, init) {
+  const url = new URL(input)
+  if (!url.href.startsWith(stagingAPI + "/")) throw new Error(stagingKeyError)
+  return fetch(url, { ...init, redirect: "manual" })
+}
+
 const packages = { openai: "@ai-sdk/openai-compatible", responses: "@ai-sdk/openai", anthropic: "@ai-sdk/anthropic", gemini: "@ai-sdk/google", decide: "@ai-sdk/openai-compatible" }
 
 function credential(auth) {
@@ -20,7 +29,7 @@ async function mediaFetch(c, key, rest, init) {
   const signal = AbortSignal.any([init.signal, AbortSignal.timeout(14 * 60 * 1000)].filter(Boolean))
   const root = c.catalog.replace(/\/v1$/, "")
   const task = async (id, body) => {
-    const res = await fetch(root + "/api/ai/tasks" + (id ? "/" + encodeURIComponent(id) : ""), {
+    const res = await c.fetch(root + "/api/ai/tasks" + (id ? "/" + encodeURIComponent(id) : ""), {
       method: id ? "GET" : "POST", headers: { authorization: "Bearer " + key, "content-type": "application/json" },
       body: body ? JSON.stringify(body) : undefined, signal, redirect: "manual",
     })
@@ -113,8 +122,9 @@ async function mediaFetch(c, key, rest, init) {
   return Response.json({ model: body.model, data: images })
 }
 
-async function catalog(base, key, api = "responses", warnings = []) {
-  const request = (headers) => fetch(base + "/models", {
+async function catalog(c, key, warnings = []) {
+  const { catalog: base, api } = c
+  const request = (headers) => c.fetch(base + "/models", {
     headers, redirect: "manual", signal: AbortSignal.timeout(15000),
   })
   let response = await request({ authorization: "Bearer " + key })
@@ -157,6 +167,7 @@ async function catalog(base, key, api = "responses", warnings = []) {
       skipped++
       continue
     }
+    if (c.accountLogin && kind !== "TEXT") continue // media uses /api/ai/tasks outside /v1
     if (Object.hasOwn(models, row.id)) { skipped++; continue }
     // Type describes output, not protocol, vision input, tools or pricing.
     Object.defineProperty(models, row.id, { enumerable: true, value: {
@@ -196,12 +207,18 @@ export default {
       const test = options.testOrigin && process.env.MAGPIE_TEST_SANDBOX && url.protocol === "http:" && url.hostname === "127.0.0.1"
       if ((!test && url.protocol !== "https:") || url.username || url.password || url.search || url.hash) throw new Error("Jellytoken Base URL must use HTTPS without credentials, query or fragment")
       const root = url.href.replace(/\/+$/, "").replace(/\/v1(?:beta)?$/, "")
-      return { api, baseURL: root + (api === "anthropic" ? "" : api === "gemini" ? "/v1beta" : "/v1"), catalog: root + "/v1", wire: root + (api === "gemini" ? "/v1beta" : "/v1") }
+      const reuse = !draft.key?.trim() || draft.key.trim() === auth?.key?.trim()
+      const accountLogin = draft.accountLogin === true || (reuse && saved.accountLogin === true)
+      if (accountLogin && (root + "/v1" !== stagingAPI || api === "gemini")) throw new Error(stagingKeyError)
+      return { accountLogin, fetch: accountLogin ? stagingFetch : fetch, api, baseURL: root + (api === "anthropic" ? "" : api === "gemini" ? "/v1beta" : "/v1"), catalog: root + "/v1", wire: root + (api === "gemini" ? "/v1beta" : "/v1") }
     }
     const headersFor = (api, key) => api === "anthropic" ? { "x-api-key": key, "anthropic-version": "2023-06-01" }
       : api === "gemini" ? { "x-goog-api-key": key } : { authorization: "Bearer " + key }
     const probe = async (c, key, api, model) => {
       const base = connection(null, { baseURL: c.baseURL, api })
+      if (c.accountLogin && api === "gemini") {
+        return { protocol: api, base: base.baseURL, model, ok: false, ms: 0, error: stagingKeyError }
+      }
       const path = { openai: "/chat/completions", responses: "/responses", anthropic: "/messages", gemini: "/models/" + encodeURIComponent(model) + ":generateContent", decide: "/systemone" }[api]
       const body = api === "responses" ? { model, input: "ping", max_output_tokens: 16 }
         : api === "gemini" ? { contents: [{ role: "user", parts: [{ text: "ping" }] }], generationConfig: { maxOutputTokens: 1 } }
@@ -209,7 +226,7 @@ export default {
         : { model, messages: [{ role: "user", content: "ping" }], max_tokens: 1 }
       const start = Date.now()
       try {
-        const res = await fetch(base.wire + path, { method: "POST", headers: { "content-type": "application/json", ...headersFor(api, key) }, body: JSON.stringify(body), redirect: "manual", signal: AbortSignal.timeout(12000) })
+        const res = await c.fetch(base.wire + path, { method: "POST", headers: { "content-type": "application/json", ...headersFor(api, key) }, body: JSON.stringify(body), redirect: "manual", signal: AbortSignal.timeout(12000) })
         let ok = false, error = "HTTP " + res.status
         if (res.ok && res.body) {
           const reader = res.body.getReader(), chunks = []
@@ -240,16 +257,19 @@ export default {
       const key = credential(request.key?.trim() ? { type: "api", key: request.key } : current)
       if (request.action === "save") {
         const warnings = []
-        const models = await catalog(c.catalog, key, api, warnings)
+        const models = await catalog(c, key, warnings)
         // Returned only to host.js, which commits this single record after
         // validation and strips it before replying to the GUI.
-        return { baseURL, api, warnings, first: !current?.key, count: Object.keys(models).length, auth: { type: "api", key, metadata: { ...current?.metadata, connection: { baseURL, api } } } }
+        const connection = { baseURL, api }
+        if (c.accountLogin) connection.accountLogin = true
+        const auth = { type: "api", key, metadata: { ...current?.metadata, connection } }
+        return { baseURL, api, warnings, first: !current?.key, count: Object.keys(models).length, auth }
       }
       if (request.action !== "detect") throw new Error("Unsupported Jellytoken operation")
       const deadline = Date.now() + 40000
       let ids = request.models?.filter((id) => typeof id === "string" && id.trim()) || []
       if (ids.length > 24) throw new Error("Test at most 24 models at a time")
-      if (!ids.length) ids = [Object.keys(await catalog(c.catalog, key, api))[0]]
+      if (!ids.length) ids = [Object.keys(await catalog(c, key))[0]]
       const results = []
       // Five probes per model, with bounded parallelism and no saved changes.
       for (const model of ids) {
@@ -268,7 +288,7 @@ export default {
         models: async (_provider, { auth }) => {
           if (auth?.type !== "api") return {}
           const c = connection(auth)
-          return catalog(c.catalog, credential(auth), c.api)
+          return catalog(c, credential(auth))
         },
       },
       auth: {
@@ -303,7 +323,7 @@ export default {
             for (const [k, v] of Object.entries(headersFor(rest === "/messages" ? "anthropic" : rest.startsWith("/models/") ? "gemini" : "openai", key))) {
               if (k !== "anthropic-version" || !headers.has(k)) headers.set(k, v)
             }
-            return fetch(url, { ...init, headers, redirect: "manual" })
+            return c.fetch(url, { ...init, headers, redirect: "manual" })
           },
         }),
       },

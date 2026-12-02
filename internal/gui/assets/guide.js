@@ -5,12 +5,13 @@
 // it has under the same names, so the core carries only those.
 
 window.refreshQuickstart = async function refreshQuickstart(freshState) {
-  const read = guideRead = { pending: true }, before = state, list = providers;
+  const read = guideRead = { pending: true, visit: guideRead?.visit || {}, jellytoken: guideRead?.jellytoken }, before = state, list = providers;
   renderQuickstart();
   try {
-    const [s, p] = await Promise.all([freshState || api("state"), api("providers")]);
+    const [s, p, jellytoken] = await Promise.all([freshState || api("state"), api("providers"), window.jellytoolGuideConfig?.().catch(() => null)]);
     if (guideRead !== read || view !== "quickstart" || state !== before || providers !== list) return;
-    state = s; providers = p;
+    state = s; providers = p; read.jellytoken = jellytoken;
+    if (jellytoken === null) read.error = true;
     applyPrefs(state.settings, state.fx);
     renderSideGw(p.gateway);
     renderAgents();

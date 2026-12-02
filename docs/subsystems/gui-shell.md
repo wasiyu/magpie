@@ -2115,6 +2115,10 @@ completes provider access and offers model selection without selecting models
 or connecting an Agent for a first key with no previous provider choice. Legacy
 keys retain their implicit vendor-list mode, and saved selections survive key
 replacement or reconnection (`TestJellytoolKeyPreservesExistingModelChoices`).
+**Sign in to Jellytoken** opens a dedicated authorization page for both initial setup and explicit replacement of a saved key. A normal launch reuses the local connection. The desktop requests `start` or `replace` through `POST /api/jellytool/login` ([handler](../../internal/gui/jellytool_login.go)). The staging console at `https://jelly-pre.gamenow.club/connect/jellytool` receives a per-attempt state, port and ephemeral public key. Its consent form sends the encrypted newly issued key to the matching loopback listener. The desktop checks the origin and state, decrypts once, and verifies against `https://pre-aiservice.gamenow.club/v1` through the same save operation as manual entry. The private host compares the original credential record again under its file lock before committing the verified replacement. Browser sign-in expires after ten minutes. See [design and staging acceptance](../plans/jellytool-quickstart-account-login.md).
+
+Browser-issued keys carry an `accountLogin` flag in the saved plugin connection. The [bundled provider](../../internal/plugin/jellytoken/index.js) checks the staging `/v1/` destination on credentialed requests, including draft diagnostics. Its catalog offers text models for these keys. Gemini uses `/v1beta` and the media adapter uses `/api/ai/tasks`, both outside the permitted path. Entering a different manual key restores custom endpoint and protocol selection. The regression check is `node --test internal/plugin/jellytoken_account_key.test.mjs`.
+
 Once connected, key replacement and endpoint editing share one Connection
 settings action; the website key link remains available. The connection
 editor defaults to Responses for new connections and Restore default, while

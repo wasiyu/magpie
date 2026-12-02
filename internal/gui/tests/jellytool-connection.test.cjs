@@ -60,6 +60,7 @@ function fixture(lang, theme) {
     if (req.method() === "POST") {
       const body = req.postDataJSON();
       w.posts.push({ path: u.pathname, body });
+      if (u.pathname === "/api/jellytool/login" && w.login) return w.login(body, json);
       if (u.pathname === "/api/jellytool/key" || u.pathname === "/api/jellytool/config") {
         if (body.key === "bad-key") return json({ error: "invalid fixture key" }, 400);
         if (w.keyWait) await w.keyWait;
@@ -71,7 +72,7 @@ function fixture(lang, theme) {
       if (u.pathname === "/api/agents/connect/codex") { w.wired = true; return json(state()); }
       if (u.pathname === "/api/provider/save") { if (w.saveFailure) return json({ error: "fixture save failed" }, 503); w.chosen = body.models || []; return json(providers()); }
     }
-    if (u.pathname === "/api/jellytool/config") return json(config());
+    if (u.pathname === "/api/jellytool/config") return w.configFailure ? json({ error: "Could not read the Jellytoken connection" }, 503) : json(config());
     if (u.pathname === "/api/jellytool/models") { if (w.modelsWait) await w.modelsWait; return json({ models: (w.catalogModels ?? w.models ?? []).map((id) => ({ id, outputs: ["text"] })), catalogError: !!w.catalogError }); }
     if (u.pathname === "/api/usage/quotas") return json([]);
     if (u.pathname === "/api/groups") return json({ groups: [] });
@@ -86,6 +87,171 @@ function fixture(lang, theme) {
     } catch { return route.fulfill({ status: 404, body: "" }); }
   };
   return w;
+}
+
+function deferred() {
+  let resolve;
+  const promise = new Promise(done => { resolve = done; });
+  return { promise, resolve };
+}
+
+for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
+  for (const lang of ["en", "zh", "zh-TW", "ja", "de"]) {
+    test(`${engine} ${lang}: browser sign-in saves once and advances to model selection`, async (t) => {
+      const { context, page } = await newPage(engine, { viewport: { width: 420, height: 820 } });
+      t.after(() => closePage(context));
+      const w = fixture(lang, "light"), id = "opaque-attempt";
+      const saving = deferred();
+      w.login = async (body, json) => {
+        if (body.action === "start") return json({ status: "waiting", id });
+        if (w.posts.filter(p => p.path === "/api/jellytool/login" && p.body.action === "status").length === 1) return json({ status: "saving" });
+        await saving.promise;
+        w.connected = true;
+        return json({ status: "connected", warnings: ["fixture catalog warning"] });
+      };
+      await page.route("**/*", w.serve);
+      await page.goto("http://jellytool.fixture/?view=quickstart");
+      const button = page.locator("#quickstart .qs-login");
+      await button.waitFor();
+      assert.equal(await button.textContent(), await page.evaluate(() => t("Sign in to Jellytoken")));
+      assert.equal(await button.evaluate(b => b.classList.contains("primary")), false);
+      await readable(page);
+      assert.deepEqual(w.posts, []);
+      await button.click();
+      await page.waitForFunction(() => document.querySelector("#jelly-guide-result")?.textContent === t("Verifying the key and loading models…"));
+      assert.equal(await button.isDisabled(), true);
+      await page.evaluate(() => { document.querySelector(".qs-key-form").requestSubmit(); return refreshQuickstart(); });
+      assert.equal(await page.locator("#jelly-guide-key").isDisabled(), true);
+      saving.resolve();
+      await modelsOpen(page);
+      await page.waitForFunction(() => document.activeElement?.closest(".guide-step")?.dataset.step === "models");
+      await page.locator("#quickstart .qs-key-help").filter({ hasText: "fixture catalog warning" }).waitFor();
+      assert.equal(await page.locator("#jelly-guide-saved-key").inputValue(), "••••••••••••");
+      await page.reload(); await modelsOpen(page);
+      await button.waitFor();
+      assert.equal(await button.isEnabled(), true);
+      assert.deepEqual(w.posts.map(post => post.body), [{ action: "start" }, { action: "status", id }, { action: "status", id }]);
+      assert(w.posts.every(post => post.path === "/api/jellytool/login"));
+    });
+  }
+
+  test(`${engine}: existing manual key can be replaced through website authorization`, async (t) => {
+    const { context, page } = await newPage(engine, { viewport: { width: 420, height: 820 } });
+    t.after(() => closePage(context));
+    const w = fixture("zh", "light");
+    Object.assign(w, { connected: true, key: "fixture-manual", chosen: ["m1"] });
+    w.login = (body, json) => {
+      if (body.action === "replace") return json({ status: "waiting", id: "replace-id" });
+      assert.deepEqual(body, { action: "status", id: "replace-id" });
+      w.key = "fixture-authorized";
+      return json({ status: "connected", warnings: ["fixture replacement complete"] });
+    };
+    await page.route("**/*", w.serve);
+    await page.goto("http://jellytool.fixture/?view=quickstart");
+    const form = page.locator("#quickstart .qs-key-form");
+    await form.getByRole("button", { name: "登录 Jellytoken", exact: true }).click();
+    await form.getByRole("button", { name: "取消登录", exact: true }).waitFor();
+    await page.locator(".qs-key-help").filter({ hasText: "fixture replacement complete" }).waitFor();
+    assert.deepEqual(w.posts, [{path:"/api/jellytool/login", body:{action:"replace"}}, {path:"/api/jellytool/login", body:{action:"status", id:"replace-id"}}]);
+    assert.equal(await form.locator("#jelly-guide-saved-key").inputValue(), "••••••••••••");
+    assert.equal(w.key, "fixture-authorized");
+    assert.deepEqual(w.chosen, ["m1"]);
+  });
+
+  test(`${engine}: browser sign-in recovers from errors and ignores a cancelled poll`, async (t) => {
+    const { context, page } = await newPage(engine, { reducedMotion: "reduce" });
+    t.after(() => closePage(context));
+    const w = fixture("zh", "light"), oldPoll = deferred();
+    let starts = 0;
+    w.login = async (body, json) => {
+      if (body.action === "start") {
+        starts++;
+        if (starts === 1) return json({ error: "Could not open the system browser" }, 400);
+        if (starts === 4) { w.connected = true; return json({ status: "connected" }); }
+        return json({ status: "waiting", id: String(starts) });
+      }
+      if (body.action === "cancel") return json({ status: "cancelled" });
+      if (body.id === "2") { await oldPoll.promise; return json({ status: "connected" }); }
+      return json({ status: "failed", error: "Jellytoken sign-in expired" });
+    };
+    await page.route("**/*", w.serve);
+    await page.goto("http://jellytool.fixture/?view=quickstart");
+    const button = page.locator("#quickstart .qs-login"), key = page.locator("#jelly-guide-key");
+    await key.fill("manual-draft");
+    await button.click();
+    await page.getByRole("alert").filter({ hasText: "无法打开系统浏览器" }).waitFor();
+    await button.click(); await page.waitForRequest(r => r.url().endsWith("/api/jellytool/login") && r.postDataJSON().action === "status");
+    await button.click(); await page.getByText("已取消登录。", { exact: true }).waitFor();
+    assert.equal(await key.isEnabled(), true);
+    assert.equal(await key.inputValue(), "manual-draft");
+    await button.click();
+    const late = page.waitForResponse(r => r.request().postDataJSON()?.id === "2" && r.request().postDataJSON()?.action === "status");
+    oldPoll.resolve(); await (await late).finished();
+    await page.getByRole("alert").filter({ hasText: "Jellytoken 登录已过期" }).waitFor();
+    assert.equal(await key.inputValue(), "manual-draft");
+    await button.click(); await modelsOpen(page);
+    assert.deepEqual(w.posts.map(p => p.body), [{ action: "start" }, { action: "start" }, { action: "status", id: "2" }, { action: "cancel", id: "2" }, { action: "start" }, { action: "status", id: "3" }, { action: "start" }]);
+  });
+
+  test(`${engine}: retrying a failed status read checks the same sign-in`, async (t) => {
+    const { context, page } = await newPage(engine, { reducedMotion: "reduce" });
+    t.after(() => closePage(context));
+    const w = fixture("en", "light"), id = "check-again";
+    let checks = 0;
+    w.login = (body, json) => body.action === "start" ? json({ status: "waiting", id })
+      : ++checks === 1 ? json({ error: "fixture temporarily unavailable" }, 503) : json({ error: "Unknown login" }, 404);
+    await page.route("**/*", w.serve);
+    await page.goto("http://jellytool.fixture/?view=quickstart");
+    await page.locator("#quickstart .qs-login").click();
+    const form = page.locator(".qs-key-form");
+    await form.getByText("fixture temporarily unavailable").waitFor();
+    assert.equal(await form.locator("button[type=submit]").isDisabled(), true);
+    await form.getByRole("button", { name: "Try again" }).click();
+    await form.getByRole("alert").filter({ hasText: "Jellytoken sign-in expired" }).waitFor();
+    assert.equal(await form.locator("button[type=submit]").isEnabled(), true);
+    assert.deepEqual(w.posts.map(p => p.body), [{ action: "start" }, { action: "status", id }, { action: "status", id }]);
+  });
+
+  test(`${engine}: browser sign-in requires a confirmed missing key and an enabled provider`, async (t) => {
+    const { context, page } = await newPage(engine, { reducedMotion: "reduce" });
+    t.after(() => closePage(context));
+    const w = fixture("en", "light"); w.configFailure = true;
+    await page.route("**/*", w.serve);
+    await page.goto("http://jellytool.fixture/?view=quickstart");
+    const button = page.locator("#quickstart .qs-login");
+    await page.locator(".guide-check[role=alert]").waitFor();
+    assert.equal(await button.isDisabled(), true);
+    w.configFailure = false; w.connected = true; w.signedOut = true;
+    await page.evaluate(() => refreshQuickstart());
+    assert.equal(await button.isEnabled(), true, "a saved key can still open website sign-in");
+    await page.getByText("A key is already saved. Check your Jellytoken connection settings.").waitFor();
+    w.connected = false; w.extraProviders = [{ id: "jellytoken", name: "Jellytoken", off: true, chosen: [] }];
+    await page.evaluate(() => refreshQuickstart());
+    assert.equal(await button.isDisabled(), true, "disabled provider stays off even without a key");
+    await page.getByText("Enable Jellytoken in Providers first").waitFor();
+    w.extraProviders = []; await page.evaluate(() => refreshQuickstart()); await button.waitFor();
+    assert.deepEqual(w.posts, []);
+  });
+
+  test(`${engine}: browser sign-in completes after leaving Quick Start`, async (t) => {
+    const { context, page } = await newPage(engine, { reducedMotion: "reduce" });
+    t.after(() => closePage(context));
+    const w = fixture("en", "light"), finish = deferred();
+    w.login = async (body, json) => {
+      if (body.action === "start") return json({ status: "waiting", id: "navigation" });
+      await finish.promise; w.connected = true; return json({ status: "connected" });
+    };
+    await page.route("**/*", w.serve);
+    await page.goto("http://jellytool.fixture/?view=quickstart");
+    await page.locator("#quickstart .qs-login").click();
+    await page.evaluate(() => show("agents"));
+    const done = page.waitForResponse(r => r.url().endsWith("/api/jellytool/login") && r.request().postDataJSON().action === "status");
+    finish.resolve(); await (await done).finished();
+    assert.equal(await page.evaluate(() => view), "agents");
+    await page.evaluate(() => show("quickstart"));
+    await page.locator("#jelly-guide-saved-key").waitFor();
+    assert.equal(await page.evaluate(() => document.activeElement?.closest(".guide-step")?.dataset.step), undefined);
+  });
 }
 
 // With Jellytoken connected and no model chosen, step 2 is next and its

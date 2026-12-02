@@ -180,8 +180,13 @@ func mapsClone(in map[string]jellytoolPrice) map[string]jellytoolPrice {
 // request is admitted before the general mux, including assets and POST bodies.
 func jellytoolHandler(w Windows, gw *gateway.Server) http.Handler {
 	next := handler(w, gw)
+	login := &jellytoolLogin{}
 	return noFramedAPI(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		p := r.URL.Path
+		if p == "/api/jellytool/login" {
+			login.route(w, rw, r)
+			return
+		}
 		if p == "/api/jellytool/config" {
 			jellytoolConnectionRoute(rw, r)
 			return
@@ -306,12 +311,20 @@ func jellytoolConnectionRoute(rw http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), time.Minute)
 	defer cancel()
+	result, err := manageJellytoolSetup(ctx, in)
+	if err != nil {
+		fail(rw, err)
+		return
+	}
+	writeJSON(rw, result)
+}
+
+func manageJellytoolSetup(ctx context.Context, in map[string]any) (map[string]any, error) {
 	hasSavedSelection := false
 	if in["action"] == "save" {
 		stored, err := provider.Stored()
 		if err != nil {
-			fail(rw, err)
-			return
+			return nil, err
 		}
 		for _, p := range stored {
 			if p.ID == "jellytoken" {
@@ -322,8 +335,7 @@ func jellytoolConnectionRoute(rw http.ResponseWriter, r *http.Request) {
 	}
 	result, err := jellytoolManageConnection(ctx, in)
 	if err != nil {
-		fail(rw, err)
-		return
+		return nil, err
 	}
 	if in["action"] == "save" {
 		provider.PluginSignedIn(plugin.Saved{Provider: "jellytoken", Account: "jellytoken"})
@@ -338,12 +350,11 @@ func jellytoolConnectionRoute(rw http.ResponseWriter, r *http.Request) {
 				err = provider.Save(*p)
 			}
 			if err != nil {
-				fail(rw, err)
-				return
+				return nil, err
 			}
 		}
 	}
-	writeJSON(rw, result)
+	return result, nil
 }
 
 // Only the existing shell, provider editor and Agent scripts enter this app.
