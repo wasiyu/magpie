@@ -39,7 +39,7 @@ function fixture(lang, theme) {
     account: { agent: "jellytoken", agentName: "Jellytoken", agentIcon: "jellytoken", user: "fixture", signedOut: !!w.signedOut, logins: [{ user: "fixture", active: true, on: true }] } });
   const providers = () => ({ providers: [...(w.connected ? [row()] : []), ...(w.extraProviders || [])], presets: [], excluded: [], plugins: [{ id: "jellytoken", pid: "jellytoken", name: "Jellytoken", icon: "jellytoken", single: true, methods: [{ type: "api", label: "API key" }] }], gateway: { running: true, window: true } });
   const state = () => ({ agents: [...(w.wired || w.offerCodex ? [{ id: "codex", name: "Codex", icon: "generic", path: "/fixture/codex", wired: w.wired, fields: [{ key: "model", value: "jellytoken/m1", options: [{ value: "jellytoken/m1", ref: "jellytoken/m1", label: "m1" }] }] }] : []), ...(w.extraAgents || [])], profiles: [], served: w.chosen.length + (w.extraProviders || []).reduce((n, p) => n + p.chosen.length, 0), settings: { lang, theme } });
-  const config = () => ({ baseURL: w.baseURL, api: w.api, signedIn: w.connected });
+  const config = () => ({ baseURL: w.baseURL, api: w.api, signedIn: w.connected, accountLogin: !!w.accountLogin });
   w.serve = async (route) => {
     const req = route.request(), u = new URL(req.url());
     const json = (body, status = 200) => route.fulfill({ json: body, status });
@@ -64,7 +64,7 @@ function fixture(lang, theme) {
       if (u.pathname === "/api/jellytool/key" || u.pathname === "/api/jellytool/config") {
         if (body.key === "bad-key") return json({ error: "invalid fixture key" }, 400);
         if (w.keyWait) await w.keyWait;
-        w.connected = true; w.key = body.key || w.key;
+        w.connected = true; if (body.key && body.key !== w.key) w.accountLogin = false; w.key = body.key || w.key;
         w.baseURL = body.baseURL || w.baseURL; w.api = body.api || w.api;
         return json(config());
       }
@@ -106,14 +106,14 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         if (body.action === "start") return json({ status: "waiting", id });
         if (w.posts.filter(p => p.path === "/api/jellytool/login" && p.body.action === "status").length === 1) return json({ status: "saving" });
         await saving.promise;
-        w.connected = true;
+        w.connected = w.accountLogin = true;
         return json({ status: "connected", warnings: ["fixture catalog warning"] });
       };
       await page.route("**/*", w.serve);
       await page.goto("http://jellytool.fixture/?view=quickstart");
       const button = page.locator("#quickstart .qs-login");
       await button.waitFor();
-      assert.equal(await button.textContent(), await page.evaluate(() => t("Sign in to Jellytoken")));
+      assert.equal(await button.locator("strong").textContent(), await page.evaluate(() => t("Sign in to Jellytoken")));
       assert.equal(await button.evaluate(b => b.classList.contains("primary")), false);
       await readable(page);
       assert.deepEqual(w.posts, []);
@@ -121,15 +121,15 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.waitForFunction(() => document.querySelector("#jelly-guide-result")?.textContent === t("Verifying the key and loading models…"));
       assert.equal(await button.isDisabled(), true);
       await page.evaluate(() => { document.querySelector(".qs-key-form").requestSubmit(); return refreshQuickstart(); });
-      assert.equal(await page.locator("#jelly-guide-key").isDisabled(), true);
+      assert.equal(await page.locator("#jelly-guide-key").count(), 0);
       saving.resolve();
       await modelsOpen(page);
       await page.waitForFunction(() => document.activeElement?.closest(".guide-step")?.dataset.step === "models");
       await page.locator("#quickstart .qs-key-help").filter({ hasText: "fixture catalog warning" }).waitFor();
-      assert.equal(await page.locator("#jelly-guide-saved-key").inputValue(), "••••••••••••");
+      assert.equal(await page.locator(".qs-current-method").textContent(), await page.evaluate(() => t("Current connection · Jellytoken account")));
       await page.reload(); await modelsOpen(page);
-      await button.waitFor();
-      assert.equal(await button.isEnabled(), true);
+      await page.locator(".qs-current-method").waitFor();
+      assert.equal(await button.count(), 0);
       assert.deepEqual(w.posts.map(post => post.body), [{ action: "start" }, { action: "status", id }, { action: "status", id }]);
       assert(w.posts.every(post => post.path === "/api/jellytool/login"));
     });
@@ -141,19 +141,21 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     const w = fixture("zh", "light");
     Object.assign(w, { connected: true, key: "fixture-manual", chosen: ["m1"] });
     w.login = (body, json) => {
-      if (body.action === "replace") return json({ status: "waiting", id: "replace-id" });
+      if (body.action === "replace") return json({ status: "waiting", id: "replace-id", verificationCode: "012345" });
       assert.deepEqual(body, { action: "status", id: "replace-id" });
-      w.key = "fixture-authorized";
+      w.key = "fixture-authorized"; w.accountLogin = true;
       return json({ status: "connected", warnings: ["fixture replacement complete"] });
     };
     await page.route("**/*", w.serve);
     await page.goto("http://jellytool.fixture/?view=quickstart");
     const form = page.locator("#quickstart .qs-key-form");
-    await form.getByRole("button", { name: "登录 Jellytoken", exact: true }).click();
+    await form.getByRole("button", { name: "更改接入方式" }).click();
+    await form.locator(".qs-login").click();
     await form.getByRole("button", { name: "取消登录", exact: true }).waitFor();
+    await form.getByRole("status").filter({ hasText: "012345" }).waitFor();
     await page.locator(".qs-key-help").filter({ hasText: "fixture replacement complete" }).waitFor();
     assert.deepEqual(w.posts, [{path:"/api/jellytool/login", body:{action:"replace"}}, {path:"/api/jellytool/login", body:{action:"status", id:"replace-id"}}]);
-    assert.equal(await form.locator("#jelly-guide-saved-key").inputValue(), "••••••••••••");
+    assert.equal(await form.locator(".qs-current-method").textContent(), "当前接入方式 · Jellytoken 账号授权");
     assert.equal(w.key, "fixture-authorized");
     assert.deepEqual(w.chosen, ["m1"]);
   });
@@ -177,18 +179,17 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     await page.route("**/*", w.serve);
     await page.goto("http://jellytool.fixture/?view=quickstart");
     const button = page.locator("#quickstart .qs-login"), key = page.locator("#jelly-guide-key");
-    await key.fill("manual-draft");
+    assert.equal(await key.count(), 0);
     await button.click();
     await page.getByRole("alert").filter({ hasText: "无法打开系统浏览器" }).waitFor();
     await button.click(); await page.waitForRequest(r => r.url().endsWith("/api/jellytool/login") && r.postDataJSON().action === "status");
     await button.click(); await page.getByText("已取消登录。", { exact: true }).waitFor();
-    assert.equal(await key.isEnabled(), true);
-    assert.equal(await key.inputValue(), "manual-draft");
+    assert.equal(await page.locator(".qs-manual").isEnabled(), true);
     await button.click();
     const late = page.waitForResponse(r => r.request().postDataJSON()?.id === "2" && r.request().postDataJSON()?.action === "status");
     oldPoll.resolve(); await (await late).finished();
     await page.getByRole("alert").filter({ hasText: "Jellytoken 登录已过期" }).waitFor();
-    assert.equal(await key.inputValue(), "manual-draft");
+    assert.equal(await key.count(), 0);
     await button.click(); await modelsOpen(page);
     assert.deepEqual(w.posts.map(p => p.body), [{ action: "start" }, { action: "start" }, { action: "status", id: "2" }, { action: "cancel", id: "2" }, { action: "start" }, { action: "status", id: "3" }, { action: "start" }]);
   });
@@ -205,10 +206,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     await page.locator("#quickstart .qs-login").click();
     const form = page.locator(".qs-key-form");
     await form.getByText("fixture temporarily unavailable").waitFor();
-    assert.equal(await form.locator("button[type=submit]").isDisabled(), true);
+    assert.equal(await form.locator("button[type=submit]").count(), 0);
     await form.getByRole("button", { name: "Try again" }).click();
     await form.getByRole("alert").filter({ hasText: "Jellytoken sign-in expired" }).waitFor();
-    assert.equal(await form.locator("button[type=submit]").isEnabled(), true);
+    assert.equal(await form.locator(".qs-manual").isEnabled(), true);
     assert.deepEqual(w.posts.map(p => p.body), [{ action: "start" }, { action: "status", id }, { action: "status", id }]);
   });
 
@@ -223,6 +224,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     assert.equal(await button.isDisabled(), true);
     w.configFailure = false; w.connected = true; w.signedOut = true;
     await page.evaluate(() => refreshQuickstart());
+    await page.locator(".qs-change").click();
     assert.equal(await button.isEnabled(), true, "a saved key can still open website sign-in");
     await page.getByText("A key is already saved. Check your Jellytoken connection settings.").waitFor();
     w.connected = false; w.extraProviders = [{ id: "jellytoken", name: "Jellytoken", off: true, chosen: [] }];
@@ -249,7 +251,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     finish.resolve(); await (await done).finished();
     assert.equal(await page.evaluate(() => view), "agents");
     await page.evaluate(() => show("quickstart"));
-    await page.locator("#jelly-guide-saved-key").waitFor();
+    await page.locator(".qs-current-method").waitFor();
     assert.equal(await page.evaluate(() => document.activeElement?.closest(".guide-step")?.dataset.step), undefined);
   });
 }
@@ -306,6 +308,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await guide.locator('.guide-check[role="alert"]').waitFor();
         await guide.locator('.guide-check button').click();
       }
+      await guide.locator(".qs-manual").waitFor();
+      assert.equal(await guide.locator(".qs-method").count(), 2);
+      assert.equal(await guide.locator(".jelly-guide-key").count(), 0);
+      await readable(page);
+      await guide.locator(".qs-manual").click();
       await guide.locator(".jelly-guide-key").waitFor();
       const tr = (s) => page.evaluate((s) => t(s), s);
       assert.deepEqual(await guide.locator('.guide-step').evaluateAll((es) => es.map((e) => e.dataset.step)), ["source", "models", "agent", "usage", "images"], "usage and optional image setup stay available");
@@ -376,9 +383,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal(await guide.locator('[data-step="models"] .qs-step-tag:not(.is-done)').textContent(), await tr("Next step"), "step 2 is named as the next step");
       assert.equal(await guide.locator('[data-step="source"] .qs-step-tag.is-done').textContent(), await tr("Completed"));
       assert.equal(await guide.locator('[data-step="source"] .qs-copy .guide-say').first().textContent(), "Jellytoken", "the connected provider remains visible in the original step copy");
-      assert.equal(await guide.locator('[data-step="source"] #jelly-guide-saved-key').inputValue(), "••••••••••••", "a saved key is shown only as a mask");
-      assert.equal(await guide.locator('[data-step="source"] #jelly-guide-saved-key').isDisabled(), true, "the saved key is read-only until replacement is requested");
-      await guide.getByRole("button", { name: await tr("Replace API key"), exact: true }).click();
+      assert.equal(await guide.locator(".qs-current-method").textContent(), await tr("Current connection · API key"));
+      assert.equal(await guide.locator(".qs-method, #jelly-guide-key").count(), 0);
+      await guide.locator(".qs-change").click();
+      await guide.locator(".qs-manual").click();
       assert.equal(await guide.locator('[data-step="source"] #jelly-guide-key').isDisabled(), false, "replacement opens a second key field for editing");
       assert.equal(await guide.locator('.is-current').getAttribute("data-step"), "models");
       assert.equal(await guide.locator('[data-step="models"].done').count(), 0, "connecting a key selects no model");
@@ -524,7 +532,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert(w.providerReads > reads, "entering Quick Start rechecks provider state");
       assert.deepEqual(await done(), ["agent"], "signed-out provider and its stale served count cannot complete setup");
       assert.deepEqual(w.chosen, ["m1"], "checking does not erase saved model picks");
-      assert.equal(await guide.locator('.jelly-guide-key').isVisible(), true, "signed-out setup can be configured again");
+      assert.equal(await guide.locator('.qs-change').isVisible(), true, "signed-out setup can be configured again");
       w.signedOut = false; w.off = true; await revisit();
       assert.deepEqual(await done(), ["agent"], "disabled provider is not a usable source");
       w.off = false; w.connected = false; await revisit();

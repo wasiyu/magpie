@@ -40,7 +40,7 @@
   const keySite = () => api("open", { url: "https://www.jellytoken.com/api-keys" }).catch((e) => status(e.message, "err"));
   const defaultBase = "https://aiservice.jellytoken.com/v1";
   let connection = null, guideKey = "", guideMessage = "", pendingConnection = null;
-  let guideKeyVisible = false, guideChecking = false, guideError = "", guideReplace = false;
+  let guideKeyVisible = false, guideChecking = false, guideError = "", guideMode = "";
   let guideRevision = 0, guideRendered = "", login = null, loginNotice = "";
   window.jellytoolGuideConfig = async () => {
     if (web || mode !== "window") return;
@@ -581,7 +581,7 @@
     $("#quickstart [data-step='models'] .guide-go")?.focus({ preventScroll: true });
   };
   async function guideConnected(warnings, advanceVisit) {
-    guideKey = guideError = loginNotice = ""; guideReplace = false; guideKeyVisible = false;
+    guideKey = guideError = loginNotice = ""; guideMode = ""; guideKeyVisible = false;
     guideMessage = [t("Jellytoken is connected. Continue with model selection."), ...(warnings || []).map((s) => t(s))].join(" ");
     if (view !== "quickstart") return; // entry reads the saved setup when the reader returns
     if (advanceVisit && advanceVisit === guideRead?.visit) modelsAutoOpened = false;
@@ -609,7 +609,9 @@
       } else if (["waiting", "saving"].includes(reply?.status) && (attempt.id || typeof reply.id === "string" && reply.id)) {
         attempt.id ||= reply.id;
         attempt.cancelling = false;
-        const notice = reply.status === "saving" ? t("Verifying the key and loading models…") : t(reply.message || "Waiting for authorization in your browser…");
+        const notice = reply.status === "saving" ? t("Verifying the key and loading models…")
+          : reply.verificationCode ? t("Match code {code} in your browser and approve the connection.", { code: reply.verificationCode })
+          : t(reply.message || "Waiting for authorization in your browser…");
         const changed = attempt.saving !== (reply.status === "saving") || notice !== loginNotice || attempt.retry;
         attempt.saving = reply.status === "saving"; loginNotice = notice; attempt.retry = false;
         if (action !== "status" || changed) redrawSource();
@@ -649,16 +651,22 @@
     const desktopGuide = mode === "window" && view === "quickstart" && !web;
     const canAuthorize = !g.unknown && !supplier?.off && (signedIn === true || signedIn === false && !connected);
     const busy = guideChecking || !!login;
-    const replacing = connected && guideReplace;
-    const help = el("span", "guide-say qs-key-help", connected && !replacing
-      ? (guideMessage || t("Jellytoken is connected. Continue with model selection."))
-      : connected
-        ? t("Leave the key blank to keep the saved key. A replacement is verified before it is saved.")
-        : supplier?.off ? t("Enable Jellytoken in Providers first")
-        : signedIn === true ? t("A key is already saved. Check your Jellytoken connection settings.")
-        : t("Create a key on the Jellytoken website, then paste it here to connect."));
+    const saved = signedIn === true;
+    const hasConnection = saved || !desktopGuide && connected;
+    const editingKey = !login && (guideMode === "key" || !desktopGuide && !hasConnection);
+    const choosing = desktopGuide && !login && !editingKey && (!saved || guideMode === "choose");
+    function selectMode(mode, selector) {
+      if (guideChecking || login) return;
+      guideMode = mode; guideError = loginNotice = guideMessage = guideKey = ""; guideKeyVisible = false;
+      redrawSource(); $(selector)?.focus({ preventScroll: true });
+    }
+    const help = el("span", "guide-say qs-key-help", supplier?.off ? t("Enable Jellytoken in Providers first")
+      : saved && !connected ? t("A key is already saved. Check your Jellytoken connection settings.")
+      : guideMessage || "");
     const form = el("form", "qs-key-form"); form.setAttribute("aria-busy", String(busy));
-    const editingKey = !connected || replacing;
+    if (saved) {
+      form.append(el("strong", "qs-current-method", t(guideRead.jellytoken.accountLogin ? "Current connection · Jellytoken account" : "Current connection · API key")));
+    }
     const label = editingKey ? el("label", "qs-label", connected ? t("New API key") : t("API key")) : null;
     let key = null, pair = null;
     if (editingKey) {
@@ -675,9 +683,8 @@
       };
       pair = el("div", "pair qs-key-entry"); pair.append(key, eye);
     }
-    const connect = el("button", "text primary guide-go", t(guideChecking ? "Verifying…" : connected && !replacing ? "Replace API key" : connected ? "Save new API key" : "Verify and connect"));
-    connect.type = connected && !replacing ? "button" : "submit"; connect.disabled = settings.disabled = busy;
-    if (connected && !replacing) connect.onclick = () => { guideReplace = true; guideKey = ""; guideError = ""; guideRevision++; renderQuickstart(); document.querySelector("#jelly-guide-key")?.focus({ preventScroll: true }); };
+    const connect = el("button", "text primary guide-go", t(guideChecking ? "Verifying…" : saved ? "Save new API key" : "Verify and connect"));
+    connect.type = "submit"; connect.disabled = settings.disabled = busy;
     const result = (editingKey || login || loginNotice || guideError) ? el("span", "guide-say guide-result", guideError || loginNotice || (login ? t("Waiting for authorization in your browser…") : guideChecking ? t("Verifying the key and loading models…") : "")) : null;
     if (result) {
       result.id = "jelly-guide-result"; result.dataset.state = guideError ? "error" : "status";
@@ -709,16 +716,18 @@
         else advanceSource(advanceVisit);
       }
     };
-    const actions = el("div", "qs-key-actions"); actions.append(connect);
+    const actions = el("div", "qs-key-actions");
+    const choices = el("div", "qs-methods");
+    function methodButton(cls, title, hint) {
+      const button = el("button", "qs-method " + cls); button.type = "button";
+      button.append(el("strong", "", t(title)), el("span", "", t(hint)), svg(CHEV_R, 15));
+      return button;
+    }
     let loginButton;
-    if (desktopGuide) {
-      loginButton = el("button", "text qs-login", t(login ? "Cancel sign-in" : "Sign in to Jellytoken"));
+    if (desktopGuide && (choosing || login)) {
+      loginButton = login ? el("button", "text qs-login", t("Cancel sign-in"))
+        : methodButton("qs-login", "Sign in to Jellytoken", "Authorize in your browser to connect a Jellytoken key.");
       loginButton.type = "button";
-      if (signedIn === true && !login) {
-        const hint = t("Approve a new key on the staging website. Jellytool replaces your saved key after verification.");
-        loginButton.title = hint;
-        help.append(" ", hint);
-      }
       loginButton.disabled = guideChecking || (login ? !login.id || login.cancelling || login.saving || login.finishing : !canAuthorize);
       loginButton.onclick = (e) => {
         if (!form.isConnected || guideChecking) return;
@@ -733,29 +742,31 @@
         }
         redrawSource();
       };
-      actions.append(loginButton);
+      (login ? actions : choices).append(loginButton);
       if (login?.retry) {
         const retry = el("button", "text", t("Try again")); retry.type = "button";
         retry.onclick = () => { login.retry = false; loginNotice = ""; loginAction(login, "status"); redrawSource(); };
         actions.append(retry);
       }
     }
-    actions.append(settings);
-    if (replacing) {
-      const cancelReplace = el("button", "text", t("Cancel replacement")); cancelReplace.type = "button";
-      cancelReplace.onclick = () => { guideReplace = false; guideKey = ""; guideError = ""; guideRevision++; renderQuickstart(); };
-      actions.append(cancelReplace);
+    if (choosing) {
+      const manual = methodButton("qs-manual", "Use an existing API key", "Paste your key to verify and save it.");
+      manual.onclick = () => selectMode("key", "#jelly-guide-key"); choices.append(manual);
+      form.append(choices);
     }
-    if (connected) {
-      const savedLabel = el("label", "qs-label", t("Registered API key")); savedLabel.htmlFor = "jelly-guide-saved-key";
-      const saved = input("••••••••••••", t("API key configured"), "text");
-      saved.id = "jelly-guide-saved-key"; saved.classList.add("jelly-guide-key", "jelly-key-masked"); saved.disabled = true; saved.setAttribute("aria-readonly", "true");
-      form.append(savedLabel, saved);
+    if (editingKey) { form.append(label, pair, site); actions.append(connect); }
+    if (!login && (hasConnection || desktopGuide && editingKey)) {
+      const modeButton = el("button", "text qs-change", t(editingKey ? "Back to connection options" : choosing ? "Cancel" : "Change connection method"));
+      modeButton.type = "button"; modeButton.disabled = busy;
+      modeButton.onclick = () => {
+        const next = !desktopGuide ? (editingKey ? "" : "key") : saved && choosing ? "" : "choose";
+        selectMode(next, next === "key" ? "#jelly-guide-key" : next === "choose" ? ".qs-method:not(:disabled)" : ".qs-change");
+      };
+      actions.append(modeButton);
     }
-    if (editingKey) form.append(label, pair);
     if (result) form.append(result);
-    form.append(actions);
-    box.append(help, site, form);
+    actions.append(settings); form.append(actions);
+    box.append(help, form);
     return box;
   };
 
@@ -886,7 +897,7 @@
   const savedModels = (g) => g.ready.filter((p) => p.id === "jellytoken").flatMap((p) => (p.chosen || []).map((id) => p.models?.find((m) => m.id === id) || { id }));
   // Preserve the three configuration checks; the fourth step is a reference,
   // not a claim that a real request has been made in the selected agent.
-  const guideSnapshot = (g) => JSON.stringify([locale, guideRevision, guideMessage, guideReplace, guideBusy, guideRead?.jellytoken?.signedIn,
+  const guideSnapshot = (g) => JSON.stringify([locale, guideRevision, guideMessage, guideMode, guideRead?.jellytoken?.accountLogin, guideBusy, guideRead?.jellytoken?.signedIn,
     (providers || providersEarly?.got)?.providers?.find((p) => p.id === "jellytoken")?.off, !!(providers || providersEarly?.got), state.served, g.source, g.models, g.agent, g.unknown,
     g.ready.map((p) => [p.id, p.name]), savedModels(g).map((m) => [m.id, m.name]), state.agents.map((a) => [a.id, a.name, a.icon, a.wired, connectKind(a)])]);
   // An identical background read must not replace a field while the user is
@@ -935,9 +946,7 @@
       const source = actions.querySelector(".jelly-guide-source");
       if (source) {
         const help = source.querySelector(".qs-key-help");
-        if (help) copy.append(help, source.querySelector(".qs-key-site"));
-        const success = source.querySelector(".qs-key-success");
-        if (success) copy.append(success);
+        if (help) copy.append(help);
       }
       for (const button of actions.querySelectorAll(".primary")) button.classList.toggle("primary", index === pending);
       for (const button of actions.querySelectorAll(":scope > button")) {

@@ -9,6 +9,7 @@ import (
 	"crypto/subtle"
 	"crypto/x509"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -30,10 +31,11 @@ const jellyLoginAPI = "https://pre-aiservice.gamenow.club/v1"
 const jellyLoginTTL = 10 * time.Minute
 
 type jellyLoginState struct {
-	Status   string `json:"status"`
-	ID       string `json:"id,omitempty"`
-	Error    string `json:"error,omitempty"`
-	Warnings any    `json:"warnings,omitempty"`
+	Status           string `json:"status"`
+	VerificationCode string `json:"verificationCode,omitempty"`
+	ID               string `json:"id,omitempty"`
+	Error            string `json:"error,omitempty"`
+	Warnings         any    `json:"warnings,omitempty"`
 }
 
 type jellytoolLogin struct {
@@ -100,6 +102,7 @@ func (l *jellytoolLogin) route(w Windows, rw http.ResponseWriter, r *http.Reques
 // Caller holds the manager mutex. Release the decryption key on all terminal paths.
 func (a *jellyLoginAttempt) finish(status, msg string) {
 	a.Status = status
+	a.VerificationCode = ""
 	a.Error = msg
 	a.private = nil
 	a.timer.Stop()
@@ -164,7 +167,9 @@ func (l *jellytoolLogin) start(ctx context.Context, w Windows, replace bool) (je
 	}
 	var nonce [32]byte
 	rand.Read(nonce[:])
-	a := &jellyLoginAttempt{jellyLoginState: jellyLoginState{Status: "waiting", ID: rand.Text()}, state: base64.RawURLEncoding.EncodeToString(nonce[:]), private: private, revision: revision}
+	// Match verificationCode on the console, including leading zeroes.
+	code := fmt.Sprintf("%06d", binary.BigEndian.Uint32(nonce[:4])%1_000_000)
+	a := &jellyLoginAttempt{jellyLoginState: jellyLoginState{Status: "waiting", ID: rand.Text(), VerificationCode: code}, state: base64.RawURLEncoding.EncodeToString(nonce[:]), private: private, revision: revision}
 	l.current = a
 	a.server = &http.Server{ReadTimeout: 10 * time.Second, WriteTimeout: 80 * time.Second, MaxHeaderBytes: 8192, Handler: http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) { l.callback(a, w, ln.Addr().String(), rw, r) })}
 	a.timer = time.AfterFunc(jellyLoginTTL, func() {
@@ -265,7 +270,7 @@ func (l *jellytoolLogin) callback(a *jellyLoginAttempt, w Windows, host string, 
 	if r.PostForm.Get("error") == "cancelled" {
 		a.finish("cancelled", "")
 		l.mu.Unlock()
-		fmt.Fprintln(rw, "已取消，可以返回 Jellytool。")
+		fmt.Fprintln(rw, "已取消，可以返回 Jellytoken助手。")
 		go a.server.Shutdown(context.Background())
 		return
 	}
@@ -291,16 +296,16 @@ func (l *jellytoolLogin) callback(a *jellyLoginAttempt, w Windows, host string, 
 	}
 	l.mu.Lock()
 	if err != nil {
-		a.finish("failed", "The key was created. Check the Jellytoken connection or enter the key manually.")
+		a.finish("failed", "The website sent the key, but setup did not finish. Check the Jellytoken connection settings.")
 	} else {
 		a.finish("connected", "")
 		a.Warnings = result["warnings"]
 	}
 	l.mu.Unlock()
 	if err != nil {
-		http.Error(rw, "Key 已创建，请返回 Jellytool 查看接入状态。", 409)
+		http.Error(rw, "已收到密钥，请返回 Jellytoken助手 查看接入状态。", 409)
 		return
 	}
-	fmt.Fprintln(rw, "已连接，可以返回 Jellytool。")
+	fmt.Fprintln(rw, "已连接，可以返回 Jellytoken助手。")
 	w.ShowMain("")
 }

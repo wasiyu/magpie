@@ -19,6 +19,7 @@ test('browser credential stays on the staging API after save and reload', async 
       await assert.rejects(auth.jellytool(stored, { action, key, baseURL: 'https://custom.invalid/v1' }));
     }
   }
+  assert.equal((await auth.jellytool(stored, { action: 'config' })).accountLogin, true);
   const loader = await auth.loader(async () => stored);
   await loader.fetch(staging + '/responses', { method: 'POST' });
   await assert.rejects(loader.fetch(staging + '/images/generations', { method: 'POST', body: JSON.stringify({model: 'fixture', prompt: 'fixture'}) }));
@@ -27,6 +28,7 @@ test('browser credential stays on the staging API after save and reload', async 
   assert.ok(calls.every(r => r.url.startsWith(staging + '/') && r.redirect === 'manual'));
   assert.ok(calls.some(r => r.url === staging + '/responses' && r.headers.get('authorization') === 'Bearer fixture-login'));
   const replacement = await auth.jellytool(stored, { action: 'save', key: 'fixture-manual', baseURL: 'https://custom.invalid/v1' });
+  assert.equal((await auth.jellytool(replacement.auth, { action: 'config' })).accountLogin, false);
   assert.equal(replacement.count, 2);
   assert.equal(replacement.baseURL, 'https://custom.invalid/v1');
   assert.equal(calls.at(-1).headers.get('authorization'), 'Bearer fixture-manual');

@@ -11,6 +11,7 @@ import (
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -91,6 +92,19 @@ func TestJellytoolBrowserLogin(t *testing.T) {
 				t.Fatal("incorrect login destination")
 			}
 			q := target.Query()
+			// The console derives its six digits from the first four state bytes, big endian.
+			nonce, err := base64.RawURLEncoding.DecodeString(q.Get("state"))
+			if err != nil || len(nonce) != 32 {
+				t.Fatal("invalid browser nonce")
+			}
+			code := 0
+			for _, b := range nonce[:4] {
+				code = (code*256 + int(b)) % 1_000_000
+			}
+			payload, err := json.Marshal(st)
+			if err != nil || !strings.Contains(string(payload), fmt.Sprintf(`"verificationCode":"%06d"`, code)) {
+				t.Fatal("desktop did not return the browser's verification code")
+			}
 			cb := "http://127.0.0.1:" + q.Get("port") + "/callback"
 			if tc == "cancel" {
 				rw := httptest.NewRecorder()

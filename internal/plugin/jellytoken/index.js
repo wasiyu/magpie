@@ -253,7 +253,7 @@ export default {
     const manage = async (current, request) => {
       const c = connection(current, request)
       const { baseURL, api } = c
-      if (request.action === "config") return { baseURL, api, signedIn: !!current?.key }
+      if (request.action === "config") return { baseURL, api, signedIn: !!current?.key, accountLogin: c.accountLogin }
       const key = credential(request.key?.trim() ? { type: "api", key: request.key } : current)
       if (request.action === "save") {
         const warnings = []

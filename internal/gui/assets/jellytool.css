@@ -131,6 +131,14 @@ body.window.mac.side-nav .side-top { height: 56px; padding: 0 18px; }
 #quickstart .qs-guide .qs-key-site { padding-left: 0; padding-right: 0; min-height: 30px; color: var(--accent); text-align: left; }
 #quickstart .qs-guide .qs-key-site:hover { background: transparent; text-decoration: underline; text-underline-offset: 3px; }
 #quickstart .qs-key-form { display: grid; gap: 8px; width: 100%; min-width: 0; }
+#quickstart .qs-methods { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 195px), 1fr)); gap: 8px; }
+#quickstart .qs-method { display: grid; grid-template-columns: 1fr auto; align-content: start; gap: 5px 8px; min-width: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 9px; background: var(--card); color: var(--fg); font: inherit; text-align: start; cursor: pointer; }
+#quickstart .qs-method:hover:not(:disabled) { border-color: var(--accent); background: var(--card-2); }
+#quickstart .qs-method span { grid-row: 2; grid-column: 1 / -1; color: var(--fg-2); font-size: 12px; }
+#quickstart .qs-method svg { grid-row: 1; grid-column: 2; align-self: center; color: var(--fg-2); }
+#quickstart .qs-method:disabled { opacity: .6; cursor: not-allowed; }
+#quickstart .qs-current-method { color: var(--fg); font-size: 14px; }
+#quickstart .qs-key-form > .qs-key-site { justify-self: start; }
 #quickstart .qs-label { color: var(--fg); font-size: 12px; font-weight: 550; }
 #quickstart .qs-guide .qs-key-entry { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px; width: 100%; min-width: 0; }
 #quickstart .qs-guide .jelly-guide-key { width: 100%; min-width: 0; height: 40px; padding: 9px 11px; border: 1px solid var(--muted); border-radius: 8px; background: var(--card); color: var(--fg); font-size: 13px; }
@@ -140,7 +148,6 @@ body.window.mac.side-nav .side-top { height: 56px; padding: 0 18px; }
 #quickstart .qs-key-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 4px; }
 #quickstart .qs-guide .guide-result:empty { display: none; }
 #quickstart .qs-guide .guide-result[data-state="error"] { color: var(--drift); }
-#quickstart .qs-guide .qs-key-success { font-size: 12px; }
 #quickstart .qs-loading { width: 100%; min-height: 124px; }
 #quickstart .qs-loading .skeleton { display: block; background: var(--pill); border-radius: 6px; animation: none; }
 #quickstart .qs-loading-line { width: 45%; height: 16px; }
