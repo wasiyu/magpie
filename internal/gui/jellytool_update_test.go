@@ -48,7 +48,8 @@ func TestJellytoolUpdateDownloadPage(t *testing.T) {
 	}
 	updates.exe = exe
 	updates.self, _ = os.Stat(exe)
-	rel.Assets = map[string]update.Asset{update.BinaryAsset(): {URL: feed.URL + "/asset"}}
+	// magpie's own binary is no disk image for Jellytool: it is no download
+	rel.Assets = map[string]update.Asset{update.BinaryAsset(): {URL: "https://downloads.example/asset", Size: 1, SHA256: strings.Repeat("ab", 32)}}
 	release.Store(rel)
 	post := func(path string) updateJSON {
 		t.Helper()
@@ -111,9 +112,88 @@ func TestJellytoolUpdateDownloadPage(t *testing.T) {
 		t.Fatalf("failed check: %+v", j)
 	}
 	updates.state, updates.staged = "ready", "must-not-install"
-	post("/api/update/install")
-	if updates.install(false) || len(w.urls) != 1 || w.quits.Load() != 0 {
+	opened := ""
+	oldOpen := openInstaller
+	openInstaller = func(path string) error { opened = path; return nil }
+	t.Cleanup(func() { openInstaller = oldOpen })
+	if updates.install(false) || len(w.urls) != 1 || w.quits.Load() != 0 || opened != "" {
 		t.Fatal("Jellytool accepted a staged self-install")
+	}
+}
+
+// A feed that names a disk image: the check only says it is out, a click on
+// Download fetches it, and a click on the downloaded one opens it and quits.
+func TestJellytoolUpdateDownloadsThenOpensInstaller(t *testing.T) {
+	jellytoolFixture(t)
+	old, oldV := updates, Version
+	updates, Version = &updater{}, "0.1.0"
+	t.Cleanup(func() { updates, Version = old, oldV })
+	w := &openedURLs{}
+	h := Handler(w, nil)
+	rel := update.Release{Product: "jellytool", Version: "0.2.0", URL: "https://downloads.example/jellytool/0.2.0", Notes: "- Faster",
+		Assets: map[string]update.Asset{update.JellytoolAsset(): {URL: "https://downloads.example/a.dmg", Size: 1234, SHA256: strings.Repeat("ab", 32)}}}
+	feed := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) { json.NewEncoder(rw).Encode(rel) }))
+	defer feed.Close()
+	t.Setenv("JELLYTOOL_UPDATE_FEED", feed.URL)
+	dmg := filepath.Join(t.TempDir(), "Jellytool-0.2.0.dmg")
+	var fetched atomic.Int32
+	oldFetch, oldOpen := fetchJellytool, openInstaller
+	fetchJellytool = func(context.Context, *update.Release, string) (string, error) {
+		fetched.Add(1)
+		return dmg, nil
+	}
+	var opened atomic.Value
+	openInstaller = func(path string) error { opened.Store(path); return nil }
+	t.Cleanup(func() { fetchJellytool, openInstaller = oldFetch, oldOpen })
+	post := func(path string) (int, updateJSON) {
+		t.Helper()
+		rw := httptest.NewRecorder()
+		h.ServeHTTP(rw, httptest.NewRequest("POST", path, strings.NewReader("{}")))
+		var j updateJSON
+		_ = json.Unmarshal(rw.Body.Bytes(), &j)
+		return rw.Code, j
+	}
+	if _, j := post("/api/update/check"); j.State != "found" || j.Size != 1234 || !j.Manual || fetched.Load() != 0 {
+		t.Fatalf("a check must only say it is out: %+v, fetched %d", j, fetched.Load())
+	}
+	// the clock's own tick fetches nothing, whatever the settings say
+	if clockFetches(settings.Settings{}, "found", false, time.Now().Add(-time.Hour), time.Now()) {
+		t.Fatal("Jellytool's disk image is fetched without a click")
+	}
+	post("/api/update/install") // Download
+	deadline := time.Now().Add(5 * time.Second)
+	for updates.json().State != "ready" && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if j := updates.json(); j.State != "ready" || fetched.Load() != 1 || updates.staged != dmg {
+		t.Fatalf("download didn't finish: %+v, fetched %d", j, fetched.Load())
+	}
+	if opened.Load() != nil || w.quits.Load() != 0 {
+		t.Fatal("the installer was opened before the click")
+	}
+	if code, _ := post("/api/update/install"); code != http.StatusNoContent {
+		t.Fatalf("Open installer: %d", code)
+	}
+	if opened.Load() != dmg || len(w.urls) != 0 {
+		t.Fatalf("the downloaded image wasn't opened: %v, pages %v", opened.Load(), w.urls)
+	}
+	deadline = time.Now().Add(5 * time.Second)
+	for w.quits.Load() == 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if w.quits.Load() != 1 {
+		t.Fatal("the app stayed open under the installer")
+	}
+	// an installer that won't open keeps the app running and says why
+	updates.mu.Lock()
+	updates.state = "ready"
+	updates.mu.Unlock()
+	openInstaller = func(string) error { return os.ErrNotExist }
+	rw := httptest.NewRecorder()
+	h.ServeHTTP(rw, httptest.NewRequest("POST", "/api/update/install", strings.NewReader("{}")))
+	time.Sleep(1200 * time.Millisecond)
+	if rw.Code == http.StatusNoContent || w.quits.Load() != 1 {
+		t.Fatalf("a failed open still quit: %d, quits %d", rw.Code, w.quits.Load())
 	}
 }
 

@@ -251,7 +251,7 @@ func (u *updater) startIn(ctx context.Context) <-chan struct{} {
 			last, st, retry := u.asked, u.state, u.retry
 			u.mu.Unlock()
 			s := settings.Load()
-			if now := time.Now(); (!product.Jellytool || update.Feed() != "") && (updateDue(s, last, now) || fetchDue(s, st, retry, last, now)) {
+			if now := time.Now(); (!product.Jellytool || update.Feed() != "") && (updateDue(s, last, now) || clockFetches(s, st, retry, last, now)) {
 				u.checkByClock()
 			}
 			u.autoTick(s)
@@ -278,6 +278,13 @@ func fetchDue(s settings.Settings, state string, retry bool, last, now time.Time
 		return retry && now.Sub(last) >= retryAfter
 	}
 	return false
+}
+
+// clockFetches is fetchDue for the loop's tick. Jellytool's disk image is
+// some 100MB into the user's Downloads folder: only a click on Download
+// fetches it.
+func clockFetches(s settings.Settings, state string, retry bool, last, now time.Time) bool {
+	return !product.Jellytool && fetchDue(s, state, retry, last, now)
 }
 
 // retryAfter is how long a failed download waits before it is tried
@@ -430,6 +437,24 @@ func (u *updater) download() bool {
 	go u.run()
 	return true
 }
+
+// openInstaller opens the downloaded disk image (Jellytool's update).
+func (u *updater) openInstaller() error {
+	u.mu.Lock()
+	staged := u.staged
+	u.mu.Unlock()
+	if staged == "" {
+		return errors.New("nothing is downloaded")
+	}
+	return openInstaller(staged)
+}
+
+// fetchJellytool and openInstaller are update.FetchJellytool and
+// update.OpenInstaller; tests stand in for them.
+var (
+	fetchJellytool = update.FetchJellytool
+	openInstaller  = update.OpenInstaller
+)
 
 // recheck asks the feed before a restart, so the restart goes into the
 // newest version out: one newer than the version downloaded and waiting
@@ -597,7 +622,7 @@ func (u *updater) run() {
 	lang := u.lang
 	// Settings' NoAutoDownload: what is found is only said, unless this
 	// is a click on Download update
-	hold := s.NoAutoDownload && !u.fetch
+	hold := (s.NoAutoDownload || product.Jellytool) && !u.fetch
 	u.mu.Unlock()
 	if lang == "" {
 		lang = notesLang(trayLang(s.Lang, systemLang))
@@ -696,7 +721,7 @@ func (u *updater) run() {
 	case !update.Newer(rel.Version, Version):
 		u.state = "latest"
 		return
-	case product.Jellytool || u.bundle == "" && u.exe == "":
+	case product.Jellytool && !update.HasJellytoolAsset(rel), !product.Jellytool && u.bundle == "" && u.exe == "":
 		u.state = "available" // the user fetches it from the release page
 		return
 	case u.byClock && u.blocked != nil && u.blocked.Version == rel.Version:
@@ -733,7 +758,10 @@ func (u *updater) run() {
 		u.mu.Unlock()
 	})
 	var staged string
-	if u.bundle != "" {
+	if product.Jellytool {
+		// the disk image in Downloads, which the user opens (OpenInstaller)
+		staged, err = fetchJellytool(ctx, rel, update.Bundle())
+	} else if u.bundle != "" {
 		staged, err = update.Stage(ctx, rel, u.bundle)
 	} else {
 		staged, err = update.StageBinary(ctx, rel)
@@ -825,6 +853,9 @@ func (u *updater) wontStart(err error) {
 // assetSize is the size of rel's file this app downloads to update
 // itself, 0 when the feed doesn't say.
 func (u *updater) assetSize(rel *update.Release) int64 {
+	if product.Jellytool {
+		return rel.Assets[update.JellytoolAsset()].Size
+	}
 	if u.bundle != "" {
 		return rel.Assets[update.AppAsset()].Size
 	}
@@ -1072,13 +1103,29 @@ func updateRoutes(mux *http.ServeMux, w Windows) {
 	mux.HandleFunc("POST /api/update/install", func(rw http.ResponseWriter, r *http.Request) {
 		if product.Jellytool {
 			j := updates.json()
-			if j.State == "available" && j.URL != "" {
+			switch {
+			case j.State == "ready":
+				// the image is open in Finder, and the app leaves so the
+				// user can put the new one over it
+				if err := updates.openInstaller(); err != nil {
+					fail(rw, err)
+					return
+				}
+				rw.WriteHeader(http.StatusNoContent)
+				go func() {
+					time.Sleep(time.Second)
+					w.Quit()
+				}()
+				return
+			case j.State == "found", j.State == "error" && j.Retry:
+				updates.download()
+			case j.State == "available" && j.URL != "":
 				if err := w.OpenURL(j.URL); err != nil {
 					fail(rw, err)
 					return
 				}
 			}
-			writeJSON(rw, j)
+			writeJSON(rw, updates.json())
 			return
 		}
 		var in struct {

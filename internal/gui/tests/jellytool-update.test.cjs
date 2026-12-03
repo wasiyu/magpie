@@ -111,4 +111,57 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       });
     }
   });
+
+  test(`${engine}: Jellytool downloads the installer, then quits to open it`, async (t) => {
+    const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+    t.after(() => browser.close());
+    for (const lang of ["en", "zh", "zh-TW", "ja", "de"]) for (const width of [420, 1100]) {
+      await t.test(`${lang} ${width}px`, async () => {
+        const ctl = { paths: [], checks: 0, downloads: 0, skip: "", update: { manual: true, state: "found", size: 123456789, current: "0.1.0", latest: "0.2.0", url: downloadURL, notes: "- Jellytool fixture release" } };
+        const context = await browser.newContext({ viewport: { width, height: 800 }, reducedMotion: "reduce" });
+        try {
+          const page = await context.newPage(), errors = [];
+          await page.clock.install();
+          page.setDefaultTimeout(8000);
+          page.setDefaultNavigationTimeout(60000);
+          page.on("pageerror", (e) => errors.push(e.message));
+          await page.route("**/*", server(lang, ctl));
+          await watchSettingsReads(page);
+          await page.goto("http://jellytool.test/?view=settings&tab=about");
+          await settingsDrawn(page);
+          const tr = (key) => page.evaluate((k) => t(k), key);
+          const badge = page.locator("#update");
+          const version = page.locator("#about .row.pref").first();
+
+          // found: a click on Download fetches the image; nothing came before it
+          await page.clock.fastForward(30_000);
+          await badge.waitFor({ state: "visible" });
+          assert.equal(await badge.locator("span").first().innerText(), await tr("Download update"));
+          assert(!(await badge.getAttribute("title")).includes(await tr("Quit and open installer")));
+          assert.equal(ctl.downloads, 0);
+          const get = version.getByRole("button", { name: await tr("Download update"), exact: true });
+          await reach(page, get); await get.click();
+          assert.equal(ctl.downloads, 1, "Download update asks the app to download");
+
+          // ready: the label says what a click does, in the pill, the dialog and Settings
+          ctl.update = { ...ctl.update, state: "ready" };
+          await page.evaluate(() => renderUpdateBadge());
+          assert.equal(await badge.locator("span").first().innerText(), await tr("Install update"));
+          assert.equal(await badge.getAttribute("title"), await tr("Quit and open installer"));
+          await page.evaluate(() => renderUpdate(document.querySelector("#about .row.pref"), undefined));
+          await version.getByRole("button", { name: await tr("Quit and open installer"), exact: true }).waitFor();
+          assert.equal(await version.getByRole("button", { name: await tr("Restart to update"), exact: true }).count(), 0);
+          await badge.click();
+          const dialog = page.locator(".update-ask");
+          await dialog.waitFor();
+          assert.equal(await dialog.getByRole("button", { name: await tr("Restart to update"), exact: true }).count(), 0);
+          assert.equal(await dialog.getByRole("button", { name: await tr("Download"), exact: true }).count(), 0);
+          await dialog.getByRole("button", { name: await tr("Quit and open installer"), exact: true }).click();
+          assert.equal(ctl.downloads, 2, "the click asks the app to open the installer");
+          assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+          assert.deepEqual(errors, []);
+        } finally { await context.close(); }
+      });
+    }
+  });
 }

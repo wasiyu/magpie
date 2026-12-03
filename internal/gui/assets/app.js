@@ -4400,8 +4400,8 @@ async function renderUpdateBadge() {
     return;
   }
   // a swap that failed says so where it was clicked, not only in the tooltip
-  label.textContent = u.manual ? t("Download update") : u.state === "ready" && u.error ? t("Update failed") : t("Update");
-  b.title = u.state === "ready" ? t("Restart to update to {v}", { v: u.latest })
+  label.textContent = u.manual ? t(u.state === "ready" ? "Install update" : "Download update") : u.state === "ready" && u.error ? t("Update failed") : t("Update");
+  b.title = u.state === "ready" ? (u.manual ? t("Quit and open installer") : t("Restart to update to {v}", { v: u.latest }))
     : u.state === "error" ? t("Couldn't download {v}", { v: u.latest }) + " · " + t("Click to try again")
     : u.state === "found" ? t("{v} is out", { v: u.latest }) + (u.size ? " · " + t("{done} MB", { done: (u.size / 1e6).toFixed(1) }) : "") + " · " + t("Click to download and restart")
     : u.stuck ? updateStuck(u) + " " + t("Click to open the download page.")
@@ -22650,7 +22650,7 @@ async function renderUpdate(r, u) {
       if (u.gaveUp) sub.textContent += " · " + t("the gateway stayed busy for an hour, so magpie didn't restart; it updates when you restart or quit it");
       else if (busyNow) sub.textContent += " · " + busyNow;
       if (u.gaveUp) sub.classList.add("wraps");
-      btn(t("Restart to update"), (e) => (u.error ? install() : confirmUpdate(u, () => install(), e.currentTarget)));
+      btn(t(u.manual ? "Quit and open installer" : "Restart to update"), (e) => (u.error ? install() : confirmUpdate(u, () => install(), e.currentTarget)));
       if (u.error && u.url) btn(t("Download"), open);
       break;
     }

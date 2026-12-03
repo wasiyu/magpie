@@ -220,21 +220,21 @@ func latestFrom(ctx context.Context, feed, lang string) (*Release, error) {
 	if parse(r.Version) == nil {
 		return nil, fmt.Errorf("update feed: no version")
 	}
-	// A signature vouches for the assets an update installs. Jellytool
-	// installs nothing (it opens the release page, whose address is checked
-	// below), and its releases can't carry magpie's signature: a release
-	// with no assets is taken unsigned there. One that names assets is
-	// verified as magpie's are, so nothing unsigned is ever installed.
-	if !product.Jellytool || len(r.Assets) > 0 || r.Signed != nil {
-		if err := r.verify(); err != nil {
-			return nil, fmt.Errorf("update feed: %w", err)
-		}
-	}
+	// A signature vouches for the assets magpie installs. Jellytool's
+	// releases can't carry it and it installs nothing itself: it downloads
+	// a disk image the user opens (jellytool_dmg.go says what vouches for
+	// that), so its feed is checked for the product, its page and its
+	// assets' addresses instead.
 	if product.Jellytool {
 		page, err := url.Parse(r.URL)
 		if r.Product != product.ID || err != nil || page.Scheme != "https" || page.Hostname() == "" || page.User != nil {
 			return nil, errors.New("update feed must describe Jellytool and an HTTPS download page")
 		}
+		if err := r.checkJellytoolAssets(); err != nil {
+			return nil, fmt.Errorf("update feed: %w", err)
+		}
+	} else if err := r.verify(); err != nil {
+		return nil, fmt.Errorf("update feed: %w", err)
 	}
 	r.Notes = InLang(r.Notes, lang)
 	r.githubAddresses()

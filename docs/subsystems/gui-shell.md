@@ -1636,11 +1636,38 @@ result; changing the UI language can refresh the release notes through the
 shared language-refresh logic.
 
 In a Jellytool build, `place` never chooses an executable or bundle to replace,
-the check stops at `available`, and `install` refuses self-installation. The
-download action shows the existing release-notes dialog with Download and Later;
-Download opens the feed's HTTPS release page in the system browser. It never
-fetches an asset, installs on quit, or restarts the app. Automatic downloading,
-restart, channel and mirror controls, and magpie's release history are omitted.
+and `install` refuses self-installation: the app never replaces itself, installs
+on quit or restarts into a new version. What it does is fetch the disk image and
+hand it to the user:
+
+- A feed that names a disk image for this Mac (`update.JellytoolAsset()`,
+  `Jellytool-darwin-<arch>.dmg`) makes the check stop at `found`, with the
+  image's size. Nothing is downloaded by the clock (`fetchDue` is false in a
+  Jellytool build, and Settings' `NoAutoDownload` is taken as always on): the
+  image is some 100MB, and it goes into the user's Downloads folder, so only a
+  click on Download does it. The click goes through the `found` → `downloading`
+  → `ready` states magpie's updater has.
+- `update.FetchJellytool` downloads it as `~/Downloads/Jellytool-<version>-<arch>.dmg`
+  (resuming a broken try, and not fetching a complete file again), checks it
+  against the feed's SHA-256 and size, then checks the image's Developer ID
+  signature and refuses a Team ID other than the running app's (an app with no
+  team of its own, a local build, skips that comparison). It then marks the
+  file as downloaded (quarantine), so Gatekeeper checks the notarization when
+  the image is opened: a file a program wrote has no mark and goes unchecked.
+- In `ready`, the pill reads Install update and the button Quit and open
+  installer. The click opens the image in Finder (`update.OpenInstaller`) and,
+  a second later, quits the app so the user can drag the new Jellytool over the
+  old one. If the image can't be opened the app stays up and the error is shown.
+- A feed with no disk image (or none for this Mac) keeps the earlier behavior:
+  `available`, and Download opens the feed's HTTPS release page in the system
+  browser.
+
+Jellytool's releases carry no magpie ed25519 signature, so what vouches for a
+disk image is the feed's SHA-256 (a file cut short or changed on the way), the
+Team ID check (a file swapped on the host by anyone but the team that signed the
+app) and Gatekeeper. A feed asset with an address that isn't HTTPS or has
+credentials, or with no SHA-256 or size, rejects the whole feed. Channel and
+mirror controls and magpie's release history are omitted.
 `GET /api/whatsnew` returns no history; `/api/update/notes` uses only the release
 already read from the Jellytool feed. A failed check remains an error with the
 last good release retained, never an 'up to date' result.
@@ -1651,8 +1678,8 @@ and never falls back to usemagpie.ai. An empty feed is `unconfigured`, shown as
 such in About without contacting a service. A response uses the existing
 Release JSON with `product: "jellytool"`, a SemVer `version`, `notes` (Markdown,
 optionally split by `<!-- lang:zh -->`), and an HTTPS `url` without credentials.
-`assets` is unnecessary. A response identifying another product or naming an
-invalid page is rejected.
+`assets` names the disk images (below); without it the app only opens the page.
+A response identifying another product or naming an invalid page is rejected.
 
 [`package.py`](../../build/jellytool/package.py) accepts `--version`, `--build`
 and `--update-feed`; release versions require an HTTPS feed, or an explicit
@@ -1671,9 +1698,21 @@ For example, host a JSON file like this at the configured feed URL (the
   "product": "jellytool",
   "version": "0.2.0",
   "notes": "- Improved model selection\n<!-- lang:zh -->\n- 改善模型选择",
-  "url": "https://downloads.example/jellytool/0.2.0"
+  "url": "https://downloads.example/jellytool/0.2.0",
+  "assets": {
+    "Jellytool-darwin-arm64.dmg": {"url": "https://downloads.example/jellytool/0.2.0/Jellytool-macOS-Apple-Silicon.dmg", "size": 123456789, "sha256": "<64 hex digits>"},
+    "Jellytool-darwin-amd64.dmg": {"url": "https://downloads.example/jellytool/0.2.0/Jellytool-macOS-Intel.dmg", "size": 123456789, "sha256": "<64 hex digits>"},
+    "Jellytool-windows-amd64.exe": {"url": "https://downloads.example/jellytool/0.2.0/Jellytool-Windows-x64-Setup.exe", "size": 123456789, "sha256": "<64 hex digits>"},
+    "Jellytool-windows-arm64.exe": {"url": "https://downloads.example/jellytool/0.2.0/Jellytool-Windows-ARM64-Setup.exe", "size": 123456789, "sha256": "<64 hex digits>"}
+  }
 }
 ```
+
+[`publish_update.py`](../../build/jellytool/publish_update.py) writes this file
+and all four installers in a new output directory, with the installers in a version-named subfolder. It takes both Windows setups and
+the two signed and notarized DMGs (it checks each one's signature, notarization
+ticket and Team ID, and that both are the same team's). Uploading is by hand:
+all four installers first and `latest.json` last, with `Cache-Control: no-cache` on it.
 
 Build the current version against that file, then publish a newer `version`
 only after its download page and complete application package are available:
@@ -1683,6 +1722,24 @@ python3 build/jellytool/package.py --bun /absolute/bun \
   --output /new/Jellytool.app --version 0.1.0 \
   --update-feed https://downloads.example/jellytool/latest.json
 ```
+
+#### Jellytool installer filenames
+
+Use the packager’s filenames for downloads and handoffs. The platform and
+processor labels come from `package_name()` in `build/jellytool/package-multi.py`.
+
+| Target | Installer filename |
+| --- | --- |
+| Mac with Apple silicon | `Jellytool-macOS-Apple-Silicon.dmg` |
+| Mac with Intel | `Jellytool-macOS-Intel.dmg` |
+| Windows x64 | `Jellytool-Windows-x64-Setup.exe` |
+| Windows ARM64 | `Jellytool-Windows-ARM64-Setup.exe` |
+
+On OSS, put all four installers under `jellytool/<version>/` and publish
+`jellytool/latest.json` last. The version directory gives each release its own
+URLs. The keys under `assets` identify the OS and architecture for existing
+clients. Each entry’s `url` points to the corresponding named installer.
+Keep previously published objects accessible for clients holding their URLs.
 
 #### Jellytool version numbers
 
@@ -1725,8 +1782,11 @@ name: "Jellytool 0.1.4472", and the tag `jellytool-v0.1.4472`.
 
 The offline regression checks are `TestJellytoolUpdate*`,
 `TestJellytoolFeedIdentity`, [`jellytool-update.test.cjs`](../../internal/gui/tests/jellytool-update.test.cjs)
-(both engines, five languages, wide/narrow), and
-[`test_package.py`](../../build/jellytool/test_package.py).
+(both engines, five languages, wide/narrow), `TestFetchJellytool*` and
+`TestJellytoolUnsignedRelease` (`internal/update`),
+`TestJellytoolUpdateDownloadsThenOpensInstaller`,
+[`test_package.py`](../../build/jellytool/test_package.py) and
+[`test_publish_update.py`](../../build/jellytool/test_publish_update.py).
 
 ### Jellytool shell and models
 
