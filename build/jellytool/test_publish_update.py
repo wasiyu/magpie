@@ -14,12 +14,15 @@ BASE = "https://jellytool-release.oss-cn-shanghai.aliyuncs.com/jellytool"
 
 class PublishUpdateTests(unittest.TestCase):
     def setUp(self):
-        self.dir = Path(tempfile.mkdtemp())
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
         self.images = {}
-        for arch in ("arm64", "amd64"):
-            path = self.dir / f"image-{arch}.dmg"
-            path.write_bytes(f"dmg for {arch}".encode() * 100)
-            self.images[arch] = path
+        for target in publish.TARGETS:
+            name = target.replace("/", "-") + (".exe" if target.startswith("windows/") else ".dmg")
+            path = self.dir / name
+            path.write_bytes(name.encode() * 100)
+            self.images[target] = path
 
     def build(self, **overrides):
         args = dict(version="0.2.0", images=self.images, base_url=BASE, notes="- New\n<!-- lang:zh -->\n- 新", page="https://www.jellytoken.com/",
@@ -32,23 +35,30 @@ class PublishUpdateTests(unittest.TestCase):
         on_disk = json.loads((self.dir / "out/latest.json").read_text(encoding="utf-8"))
         self.assertEqual(feed, on_disk)
         self.assertEqual(on_disk["product"], "jellytool")
-        # the keys internal/update's JellytoolAsset() asks for, and versioned files behind them
-        self.assertEqual(sorted(on_disk["assets"]), ["Jellytool-darwin-amd64.dmg", "Jellytool-darwin-arm64.dmg"])
-        arm = on_disk["assets"]["Jellytool-darwin-arm64.dmg"]
-        self.assertEqual(arm["url"], BASE + "/Jellytool-0.2.0-darwin-arm64.dmg")
-        file = self.dir / "out/Jellytool-0.2.0-darwin-arm64.dmg"
-        self.assertEqual(arm["size"], file.stat().st_size)
-        self.assertEqual(arm["sha256"], hashlib.sha256(file.read_bytes()).hexdigest())
-        self.assertEqual(sorted(p.name for p in (self.dir / "out").iterdir()),
-                         ["Jellytool-0.2.0-darwin-amd64.dmg", "Jellytool-0.2.0-darwin-arm64.dmg", "latest.json"])
+        expected = {
+            "darwin/arm64": "Jellytool-macOS-Apple-Silicon.dmg",
+            "darwin/amd64": "Jellytool-macOS-Intel.dmg",
+            "windows/amd64": "Jellytool-Windows-x64-Setup.exe",
+            "windows/arm64": "Jellytool-Windows-ARM64-Setup.exe",
+        }
+        self.assertEqual(len(on_disk["assets"]), 4)
+        for target, name in expected.items():
+            relative = "0.2.0/" + name
+            asset = on_disk["assets"]["Jellytool-" + target.replace("/", "-") + Path(name).suffix]
+            self.assertEqual(asset["url"], BASE + "/" + relative)
+            image = self.dir / "out" / relative
+            self.assertEqual(image.read_bytes(), self.images[target].read_bytes())
+            self.assertEqual(asset["size"], image.stat().st_size)
+            self.assertEqual(asset["sha256"], hashlib.sha256(image.read_bytes()).hexdigest())
+        self.assertEqual(sorted(p.name for p in (self.dir / "out").iterdir()), ["0.2.0", "latest.json"])
 
     def test_refuses_what_the_app_would_refuse(self):
         for name, overrides in {
             "http base": dict(base_url="http://example.com/j"),
             "credentials": dict(base_url="https://u:p@example.com/j"),
             "bad version": dict(version="v0.2"),
-            "one image": dict(images={"arm64": self.images["arm64"]}),
-            "not a dmg": dict(images={"arm64": self.dir / "nope.dmg", "amd64": self.images["amd64"]}),
+            "missing Windows": dict(images={k: v for k, v in self.images.items() if k.startswith("darwin/")}),
+            "not a dmg": dict(images={**self.images, "darwin/arm64": self.dir / "nope.dmg"}),
         }.items():
             with self.subTest(name), self.assertRaises(ValueError):
                 self.build(output=self.dir / f"out-{name}", **overrides)

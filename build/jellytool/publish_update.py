@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
-"""Prepare a Jellytool update for hosting: the two signed, notarized macOS
-disk images and the `latest.json` feed that points at them.
+"""Prepare a Jellytool update for hosting: the macOS disk images, Windows installers
+and the `latest.json` feed that points at them.
 
 Nothing is uploaded. The script writes a folder (`--output`) and prints the
-order to upload it in: the disk images first, `latest.json` last, so a feed
+order to upload it in: the four installers first, `latest.json` last, so a feed
 never names a file that isn't there yet.
 
     python3 build/jellytool/publish_update.py --version 0.1.7 \
       --arm64 Jellytool-macOS-Apple-Silicon.dmg --amd64 Jellytool-macOS-Intel.dmg \
+      --windows-x64 Jellytool-Windows-x64-Setup.exe --windows-arm64 Jellytool-Windows-ARM64-Setup.exe \
       --base-url https://jellytool-release.oss-cn-shanghai.aliyuncs.com/jellytool \
       --notes-file notes.md --output /new/folder
 
@@ -20,6 +21,7 @@ import hashlib
 import json
 import platform
 import re
+import runpy
 import shutil
 import subprocess
 import sys
@@ -27,8 +29,8 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 VERSION_RE = re.compile(r"^\d+\.\d+\.\d+$")
-# arch -> the key internal/update's JellytoolAsset() looks for
-ASSET_KEYS = {"arm64": "Jellytool-darwin-arm64.dmg", "amd64": "Jellytool-darwin-amd64.dmg"}
+TARGETS = ("darwin/arm64", "darwin/amd64", "windows/amd64", "windows/arm64")
+package_name = runpy.run_path(str(Path(__file__).with_name("package-multi.py")))["package_name"]
 DEFAULT_PAGE = "https://www.jellytoken.com/"
 
 
@@ -66,31 +68,36 @@ def verify_dmg(path):
 
 
 def build(version, images, base_url, notes, page, output, verify=True):
-    """images maps "arm64"/"amd64" to a DMG path; returns the feed written."""
+    """Map each OS/architecture target to its installer and write the release feed."""
     if not VERSION_RE.match(version):
         raise ValueError(f"version must look like 0.1.7: {version}")
-    if sorted(images) != sorted(ASSET_KEYS):
-        raise ValueError("both the arm64 and the amd64 disk image are needed: a missing one leaves that Mac with no update")
+    if set(images) != set(TARGETS):
+        raise ValueError("provide all four installers for macOS and Windows (x64 and ARM64)")
     base_url, page = https_url(base_url, "base-url"), https_url(page, "page-url")
     output = Path(output)
     if output.exists():
         raise ValueError(f"{output} exists; give a new folder")
     teams = set()
     assets = {}
-    for arch, source in images.items():
+    for target, source in images.items():
+        mac = target.startswith("darwin/")
+        suffix = ".dmg" if mac else ".exe"
         source = Path(source)
-        if source.suffix != ".dmg" or not source.is_file():
-            raise ValueError(f"not a .dmg file: {source}")
-        if verify:
+        if source.suffix != suffix or not source.is_file() or not source.stat().st_size:
+            raise ValueError(f"expected a nonempty {suffix} for {target}: {source}")
+        if mac and verify:
             teams.add(verify_dmg(source))
-        name = f"Jellytool-{version}-darwin-{arch}.dmg"
-        assets[ASSET_KEYS[arch]] = {"url": f"{base_url}/{name}", "size": source.stat().st_size, "sha256": sha256_of(source), "_file": (source, name)}
+        name = package_name(target) + (".dmg" if mac else "-Setup.exe")
+        key = "Jellytool-" + target.replace("/", "-") + suffix
+        assets[key] = {"url": f"{base_url}/{version}/{name}", "size": source.stat().st_size, "sha256": sha256_of(source), "_file": (source, name)}
     if len(teams) > 1:
         raise RuntimeError(f"the two images are signed by different teams: {sorted(teams)}")
     output.mkdir(parents=True)
+    release_dir = output / version
+    release_dir.mkdir()
     for asset in assets.values():
         source, name = asset.pop("_file")
-        shutil.copyfile(source, output / name)
+        shutil.copyfile(source, release_dir / name)
     feed = {"product": "jellytool", "version": version, "notes": notes, "url": page, "assets": assets}
     (output / "latest.json").write_text(json.dumps(feed, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return feed
@@ -101,6 +108,8 @@ def main(argv=None):
     parser.add_argument("--version", required=True, help="release version, such as 0.1.7")
     parser.add_argument("--arm64", type=Path, required=True, help="the Apple Silicon DMG")
     parser.add_argument("--amd64", type=Path, required=True, help="the Intel DMG")
+    parser.add_argument("--windows-x64", type=Path, required=True, help="the Windows x64 setup EXE")
+    parser.add_argument("--windows-arm64", type=Path, required=True, help="the Windows ARM64 setup EXE")
     parser.add_argument("--base-url", required=True, help="HTTPS folder the files are hosted in, no trailing file name")
     parser.add_argument("--page-url", default=DEFAULT_PAGE, help="the release page the app opens when it can't download")
     parser.add_argument("--notes-file", type=Path, help="Markdown release notes; <!-- lang:zh --> splits languages")
@@ -109,13 +118,15 @@ def main(argv=None):
     args = parser.parse_args(argv)
     notes = args.notes_file.read_text(encoding="utf-8") if args.notes_file else ""
     try:
-        feed = build(args.version, {"arm64": args.arm64, "amd64": args.amd64}, args.base_url, notes, args.page_url,
+        images = {"darwin/arm64": args.arm64, "darwin/amd64": args.amd64,
+                  "windows/amd64": args.windows_x64, "windows/arm64": args.windows_arm64}
+        feed = build(args.version, images, args.base_url, notes, args.page_url,
                      args.output, verify=not args.skip_verify)
     except (ValueError, RuntimeError, subprocess.CalledProcessError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 1
     print(f"Prepared {feed['version']} in {args.output}. Upload in this order:")
-    for name in sorted(p.name for p in args.output.glob("*.dmg")):
+    for name in sorted(p.relative_to(args.output) for p in (args.output / args.version).iterdir()):
         print(f"  1. {name}")
     print("  2. latest.json   (last; set Cache-Control: no-cache so the app sees it at once)")
     return 0

@@ -1700,17 +1700,19 @@ For example, host a JSON file like this at the configured feed URL (the
   "notes": "- Improved model selection\n<!-- lang:zh -->\n- 改善模型选择",
   "url": "https://downloads.example/jellytool/0.2.0",
   "assets": {
-    "Jellytool-darwin-arm64.dmg": {"url": "https://downloads.example/jellytool/Jellytool-0.2.0-darwin-arm64.dmg", "size": 123456789, "sha256": "<64 hex digits>"},
-    "Jellytool-darwin-amd64.dmg": {"url": "https://downloads.example/jellytool/Jellytool-0.2.0-darwin-amd64.dmg", "size": 123456789, "sha256": "<64 hex digits>"}
+    "Jellytool-darwin-arm64.dmg": {"url": "https://downloads.example/jellytool/0.2.0/Jellytool-macOS-Apple-Silicon.dmg", "size": 123456789, "sha256": "<64 hex digits>"},
+    "Jellytool-darwin-amd64.dmg": {"url": "https://downloads.example/jellytool/0.2.0/Jellytool-macOS-Intel.dmg", "size": 123456789, "sha256": "<64 hex digits>"},
+    "Jellytool-windows-amd64.exe": {"url": "https://downloads.example/jellytool/0.2.0/Jellytool-Windows-x64-Setup.exe", "size": 123456789, "sha256": "<64 hex digits>"},
+    "Jellytool-windows-arm64.exe": {"url": "https://downloads.example/jellytool/0.2.0/Jellytool-Windows-ARM64-Setup.exe", "size": 123456789, "sha256": "<64 hex digits>"}
   }
 }
 ```
 
 [`publish_update.py`](../../build/jellytool/publish_update.py) writes this file
-and the two disk images, under their versioned names, into a new folder from
+and all four installers in a new output directory, with the installers in a version-named subfolder. It takes both Windows setups and
 the two signed and notarized DMGs (it checks each one's signature, notarization
 ticket and Team ID, and that both are the same team's). Uploading is by hand:
-the images first and `latest.json` last, with `Cache-Control: no-cache` on it.
+all four installers first and `latest.json` last, with `Cache-Control: no-cache` on it.
 
 Build the current version against that file, then publish a newer `version`
 only after its download page and complete application package are available:
@@ -1720,6 +1722,24 @@ python3 build/jellytool/package.py --bun /absolute/bun \
   --output /new/Jellytool.app --version 0.1.0 \
   --update-feed https://downloads.example/jellytool/latest.json
 ```
+
+#### Jellytool installer filenames
+
+Use the packager’s filenames for downloads and handoffs. The platform and
+processor labels come from `package_name()` in `build/jellytool/package-multi.py`.
+
+| Target | Installer filename |
+| --- | --- |
+| Mac with Apple silicon | `Jellytool-macOS-Apple-Silicon.dmg` |
+| Mac with Intel | `Jellytool-macOS-Intel.dmg` |
+| Windows x64 | `Jellytool-Windows-x64-Setup.exe` |
+| Windows ARM64 | `Jellytool-Windows-ARM64-Setup.exe` |
+
+On OSS, put all four installers under `jellytool/<version>/` and publish
+`jellytool/latest.json` last. The version directory gives each release its own
+URLs. The keys under `assets` identify the OS and architecture for existing
+clients. Each entry’s `url` points to the corresponding named installer.
+Keep previously published objects accessible for clients holding their URLs.
 
 #### Jellytool version numbers
 

@@ -81,6 +81,10 @@ digests pinned in `internal/plugin/bun.go` (zips) and
 `internal/plugin/jellytool_bundle.go` (Windows `bun.exe`): x64 Windows takes
 the baseline build, Intel macOS the plain `bun-darwin-x64`.
 
+Keep the filenames from `package-multi.py` when handing out or uploading packages.
+See [installer filenames](docs/subsystems/gui-shell.md#jellytool-installer-filenames)
+for all four names and the versioned OSS folder.
+
 Version a package by [Jellytool's version rules](docs/subsystems/gui-shell.md#jellytool-version-numbers),
 which apply from 0.1.4471: `--version MAJOR.MINOR.PATCH --build <yyyymmdd>.<n>`.
 A fix or small change raises PATCH (0.1.4471 → 0.1.4472). A batch of features
