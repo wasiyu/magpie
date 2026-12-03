@@ -67,6 +67,11 @@ func RunJellytool(version string, showMain bool) error {
 	if err := autostart.Refresh(); err != nil {
 		log.Println("open at login:", err)
 	}
+	// Jellytool opens at login from the first run, so the gateway is there
+	// before any agent asks for it. A user who turns it off keeps it off.
+	if err := ensureJellytoolLoginDefault(); err != nil {
+		log.Println("open at login:", err)
+	}
 	if err := ensureJellytoolModelConfig(); err != nil {
 		return err
 	}
