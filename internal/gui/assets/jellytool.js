@@ -595,7 +595,9 @@
   }
   function advanceSource(advanceVisit) {
     const g = guideProgress();
-    if (advanceVisit && guideRead?.visit === advanceVisit && !g.unknown && g.ready.some((p) => p.id === "jellytoken") && !g.models) {
+    const jellytoken = g.ready.find((p) => p.id === "jellytoken");
+    const jellytokenHasModels = jellytoken && (jellytoken.chosen || []).length > 0;
+    if (advanceVisit && guideRead?.visit === advanceVisit && !g.unknown && jellytoken && !jellytokenHasModels) {
       const step = $("#quickstart [data-step='models']");
       advanceTo(step, step?.querySelector("#qs-model-picker [data-model]") || step?.querySelector(".guide-go"));
     }
@@ -906,6 +908,14 @@
   // Only Jellytoken's picks: the step and its picker are Jellytoken's, and
   // another provider's models have no tier here.
   const savedModels = (g) => g.ready.filter((p) => p.id === "jellytoken").flatMap((p) => (p.chosen || []).map((id) => p.models?.find((m) => m.id === id) || { id }));
+  // The shared Get started card (the panel's) reads state.served, which counts
+  // every provider. These say Jellytoken's own picks are what its steps wait
+  // for, so another provider's models never complete or number them.
+  window.jellytoolModelsPicked = (ready) => {
+    const jellytoken = ready.find((p) => p.id === "jellytoken");
+    return !!jellytoken && (jellytoken.chosen || []).length > 0;
+  };
+  window.jellytoolModelCount = (g) => g.ready.some((p) => p.id === "jellytoken") ? savedModels(g).length : undefined;
   // Preserve the three configuration checks; the fourth step is a reference,
   // not a claim that a real request has been made in the selected agent.
   const guideSnapshot = (g) => JSON.stringify([locale, guideRevision, guideMessage, guideMode, guideRead?.jellytoken?.accountLogin, guideBusy, guideRead?.jellytoken?.signedIn,
@@ -921,8 +931,22 @@
     // Jellytoken's page completes the agent step only after models are chosen:
     // a method change clears them, so the reader is sent back to step 2 even
     // with an agent still wired. The shared guide's independent rule is kept.
-    const agentDone = !g.unknown && g.agent && g.models;
+    // Step 2 completion is Jellytoken-only: even when other providers have
+    // models (state.served > 0, g.models true), if Jellytoken's picks are
+    // gone the reader returns to model selection.
+    const jellytokenModels = !g.unknown && savedModels(g).length > 0;
+    const agentDone = !g.unknown && g.agent && jellytokenModels;
     if (!g.unknown) {
+      // Step 2: override the shared guide's g.models-based done state to use
+      // only Jellytoken's picks. When a method change clears Jellytoken's
+      // models, step 2 must revert even if other providers keep g.models true.
+      const modelsStep = card.querySelector('.guide-step[data-step="models"]');
+      if (modelsStep) {
+        modelsStep.classList.toggle("done", jellytokenModels);
+        if (!jellytokenModels) modelsStep.querySelector(".guide-done-mark")?.remove();
+        const modelsTitle = modelsStep.querySelector(".guide-title")?.textContent || "";
+        modelsStep.setAttribute("aria-label", (jellytokenModels ? t("Done") + ": " : "") + modelsTitle);
+      }
       const agentStep = card.querySelector('.guide-step[data-step="agent"]');
       if (agentStep) {
         agentStep.classList.toggle("done", agentDone);
@@ -931,13 +955,13 @@
         agentStep.setAttribute("aria-label", (agentDone ? t("Done") + ": " : "") + title);
       }
     }
-    if (!g.unknown) head.querySelector(".guide-n").textContent = t("{n} of {m} setup steps done", { n: [g.source, g.models, agentDone].filter(Boolean).length, m: 3 });
+    if (!g.unknown) head.querySelector(".guide-n").textContent = t("{n} of {m} setup steps done", { n: [g.source, jellytokenModels, agentDone].filter(Boolean).length, m: 3 });
     head.querySelector(".guide-h")?.remove();
     const intro = el("div", "qs-intro");
     intro.append(el("p", "qs-tagline", t("Every agent, any model, one connection; keep your existing subscriptions and switch models as needed.")));
     intro.append(el("p", "qs-description", t("Jellytool brings Jellytoken models together in one place, recommends models by task, and quickly connects them to the agents you use; your agents' existing subscriptions and sign-in methods stay unchanged while you switch models as needed.")));
     head.prepend(intro);
-    const pending = g.unknown ? -1 : [g.source, g.models, agentDone].indexOf(false);
+    const pending = g.unknown ? -1 : [g.source, jellytokenModels, agentDone].indexOf(false);
     // A step's title carries its state in words too: "Done" or "Next step".
     const titled = (title, index, done) => {
       const head = el("div", "qs-step-head");
@@ -992,7 +1016,11 @@
       summary.append(item);
     }
     const say = modelStep.querySelector(".qs-copy > .guide-say");
-    if (say && g.models && !g.unknown) say.textContent = t("{n} models selected", { n: selected.length });
+    // This page's models are Jellytoken's alone, even before any are saved:
+    // the shared guide would count every provider's served models here, so
+    // after a method change it would say "14 models selected" with none left.
+    const jellytoken = g.ready.find((p) => p.id === "jellytoken");
+    if (say && !g.unknown && jellytoken) say.textContent = t("{n} models selected", { n: selected.length });
     if (summary.childElementCount) modelStep.querySelector(".qs-copy").append(summary);
     const choose = modelStep.querySelector(".guide-go");
     // Step 2 next with nothing chosen yet: its picker is open from the start,
@@ -1000,12 +1028,11 @@
     // Only the first settled view (or the one right after the key connects)
     // decides; models cleared later leave it folded. Opened this way and
     // still untouched, it folds once models are saved some other way.
-    const jellytoken = g.ready.find((p) => p.id === "jellytoken");
     if (!modelsAutoOpened && !g.unknown && (providers || providersEarly?.got) && (pending === 1 || !guideChecking && !login)) {
       modelsAutoOpened = true;
       if (pending === 1 && jellytoken) { guideModels ||= quickstartModels(jellytoken); guideModelsOpen = true; guideModels.auto = true; }
     }
-    if (g.models && guideModels?.auto && !guideModels.own.chosen.length) { guideModels = null; guideModelsOpen = false; }
+    if (jellytokenModels && guideModels?.auto && !guideModels.own.chosen.length) { guideModels = null; guideModelsOpen = false; }
     const expanded = !!guideModels && guideModelsOpen && g.source && !g.unknown;
     choose.textContent = t(expanded ? "Collapse models" : "Choose models");
     choose.setAttribute("aria-expanded", String(expanded));

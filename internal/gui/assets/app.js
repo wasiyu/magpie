@@ -1761,7 +1761,10 @@ function guideProgress() {
   if (!state) return null;
   const ready = (providers || providersEarly?.got)?.providers?.filter((p) => p.ready && !p.off && !p.account?.signedOut) || [];
   const source = ready.length > 0;
-  const models = source && (state.served || 0) > 0;
+  // Jellytool's quick start is Jellytoken's: jellytool.js says whether its own
+  // picks are there, since state.served counts every provider's models.
+  const picked = window.jellytoolModelsPicked?.(ready);
+  const models = source && (typeof picked === "boolean" ? picked : (state.served || 0) > 0);
   const agent = state.agents.some((a) => a.wired);
   return { source, models, agent, ready, unknown: !!guideRead?.error };
 }

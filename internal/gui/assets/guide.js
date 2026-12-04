@@ -78,8 +78,11 @@ window.guideCard = function guideCard(g, persistent = false) {
   list.append(one.li);
 
   // 2: choose the models the provider shares with agents
+  // Jellytool's card counts Jellytoken's picks alone (jellytool.js); the
+  // shared card keeps counting every provider's served models.
+  const picked = window.jellytoolModelCount?.(g);
   const two = guideStep(2, g.models && !g.unknown, t("Model selection"),
-    g.models ? t("{n} models selected", { n: state.served }) : t("Open a provider, choose the models to share, then Save."));
+    picked !== undefined ? t("{n} models selected", { n: picked }) : g.models ? t("{n} models selected", { n: state.served }) : t("Open a provider, choose the models to share, then Save."));
   two.li.dataset.step = "models";
   const choose = el("button", "text primary guide-go", t("Choose models"));
   choose.type = "button";

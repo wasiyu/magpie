@@ -199,6 +199,44 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     assert.equal(await page.locator("#qs-model-picker .jelly-model-count").textContent(), await page.evaluate(() => t("{n} selected", { n: 0 })), "the reopened picker starts empty");
   });
 
+  test(`${engine}: another provider's models do not complete Jellytoken's steps`, async (t) => {
+    const { context, page } = await newPage(engine, { reducedMotion: "reduce" });
+    t.after(() => closePage(context));
+    const w = fixture("en", "light");
+    Object.assign(w, { connected: true, wired: true, key: "fixture-manual", chosen: ["m1"] });
+    // Jellytool's page shows Jellytoken's setup, but state.served counts every
+    // provider: another one's 6 models must not tick Jellytoken's steps.
+    w.extraProviders = ["a", "b", "c"].map((id) => ({ id, name: id, ready: true, chosen: [`${id}-1`, `${id}-2`], models: [`${id}-1`, `${id}-2`].map((m) => ({ id: m, name: m, on: true })), agents: [], fallback: [], account: { user: "fixture", logins: [{ user: "fixture", active: true, on: true }] } }));
+    w.login = (body, json) => {
+      if (body.action === "replace") return json({ status: "waiting", id: "switch-id" });
+      assert.deepEqual(body, { action: "status", id: "switch-id" });
+      w.key = "fixture-authorized"; w.accountLogin = true; w.chosen = [];
+      return json({ status: "connected", methodChanged: true });
+    };
+    await page.route("**/*", w.serve);
+    await page.goto("http://jellytool.fixture/?view=quickstart");
+    // The first draw happens before providers are read; wait for that read.
+    await page.waitForFunction(() => document.querySelector("#quickstart")?.getAttribute("aria-busy") === "false" && document.querySelector('#quickstart [data-step="agent"] .guide-agent'));
+    assert.equal(await stepDone(page, "source"), true);
+    assert.equal(await stepDone(page, "models"), true);
+    assert.equal(await stepDone(page, "agent"), true);
+    const form = page.locator("#quickstart .qs-key-form");
+    await form.getByRole("button", { name: "Change connection method" }).click();
+    await form.locator(".qs-login").click();
+    await modelsOpen(page);
+    assert.deepEqual(w.chosen, [], "the old method's picks are gone");
+    assert.equal(await stepDone(page, "models"), false, "another provider's models do not complete Jellytoken's model step");
+    assert.equal(await stepDone(page, "agent"), false, "a wired agent waits for Jellytoken's models again");
+    assert.equal(await page.locator(".guide-n").textContent(), await page.evaluate(() => t("{n} of {m} setup steps done", { n: 1, m: 3 })));
+    assert.equal(await page.locator('#quickstart [data-step="models"] .qs-step-tag').textContent(), await page.evaluate(() => t("Next step")));
+    // The step's count is Jellytoken's, not the 6 models the other providers serve.
+    assert.equal(await page.locator('#quickstart [data-step="models"] .qs-copy > .guide-say').textContent(), await page.evaluate(() => t("{n} models selected", { n: 0 })));
+    // The agent step is neither done nor next: it carries no state tag.
+    assert.equal(await page.locator('#quickstart [data-step="agent"] .qs-step-tag').count(), 0);
+    // Its chips still say the agents are connected; only the step waits.
+    assert(await page.locator('#quickstart [data-step="agent"] .guide-agent.connected').count() > 0);
+  });
+
   test(`${engine}: replacing a key within one method keeps saved picks`, async (t) => {
     const { context, page } = await newPage(engine, { reducedMotion: "reduce" });
     t.after(() => closePage(context));
