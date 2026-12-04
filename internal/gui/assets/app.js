@@ -15794,7 +15794,9 @@ async function providerAction(action, body, okMsg, base = "provider/") {
     "Its saved configuration will be removed. Agents using it may switch to another provider or their default model.")) return false;
   try {
     const was = editing;
-    if (action === "save" && body.id === "jellytoken") await window.jellytoolBeforeSave?.(draft);
+    if (action === "save" && body.id === "jellytoken" && await window.jellytoolBeforeSave?.(draft)) {
+      body.models = []; body.noModels = true;
+    }
     providers = await api(base + action, body);
     dropSigningIn(was); // saved or removed, the editor takes its sign-in with it
     editing = null;

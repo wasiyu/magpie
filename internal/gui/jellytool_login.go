@@ -36,6 +36,9 @@ type jellyLoginState struct {
 	ID               string `json:"id,omitempty"`
 	Error            string `json:"error,omitempty"`
 	Warnings         any    `json:"warnings,omitempty"`
+	// A sign-in over a manual key changes the connection method; the page
+	// then drops the old method's model picks as the save did on disk.
+	MethodChanged bool `json:"methodChanged,omitempty"`
 }
 
 type jellytoolLogin struct {
@@ -300,6 +303,7 @@ func (l *jellytoolLogin) callback(a *jellyLoginAttempt, w Windows, host string, 
 	} else {
 		a.finish("connected", "")
 		a.Warnings = result["warnings"]
+		a.MethodChanged = result["methodChanged"] == true
 	}
 	l.mu.Unlock()
 	if err != nil {

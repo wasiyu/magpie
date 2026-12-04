@@ -201,13 +201,16 @@ export default {
       const saved = auth?.metadata?.connection || {}
       const api = draft.api ?? saved.api ?? "responses"
       if (!Object.hasOwn(packages, api)) throw new Error("Unsupported Jellytoken protocol")
-      const raw = draft.baseURL ?? saved.baseURL ?? origin + "/v1"
+      // A browser key pins the staging pair. A different key entered without
+      // an address is a manual one, checked at the default API rather than
+      // silently at the staging address that key is not issued for.
+      const reuse = !draft.key?.trim() || draft.key.trim() === auth?.key?.trim()
+      const raw = draft.baseURL ?? (saved.accountLogin && !reuse ? origin + "/v1" : saved.baseURL) ?? origin + "/v1"
       let url
       try { url = new URL(raw) } catch { throw new Error("Invalid Jellytoken Base URL") }
       const test = options.testOrigin && process.env.MAGPIE_TEST_SANDBOX && url.protocol === "http:" && url.hostname === "127.0.0.1"
       if ((!test && url.protocol !== "https:") || url.username || url.password || url.search || url.hash) throw new Error("Jellytoken Base URL must use HTTPS without credentials, query or fragment")
       const root = url.href.replace(/\/+$/, "").replace(/\/v1(?:beta)?$/, "")
-      const reuse = !draft.key?.trim() || draft.key.trim() === auth?.key?.trim()
       const accountLogin = draft.accountLogin === true || (reuse && saved.accountLogin === true)
       if (accountLogin && (root + "/v1" !== stagingAPI || api === "gemini")) throw new Error(stagingKeyError)
       return { accountLogin, fetch: accountLogin ? stagingFetch : fetch, api, baseURL: root + (api === "anthropic" ? "" : api === "gemini" ? "/v1beta" : "/v1"), catalog: root + "/v1", wire: root + (api === "gemini" ? "/v1beta" : "/v1") }
@@ -258,12 +261,16 @@ export default {
       if (request.action === "save") {
         const warnings = []
         const models = await catalog(c, key, warnings)
+        // A saved connection that moves between the browser account and a
+        // manual key keeps neither method's model picks: the GUI sends them
+        // back to model selection. Replacing a key within one method does not.
+        const methodChanged = !!current?.key && (current.metadata?.connection?.accountLogin === true) !== c.accountLogin
         // Returned only to host.js, which commits this single record after
         // validation and strips it before replying to the GUI.
         const connection = { baseURL, api }
         if (c.accountLogin) connection.accountLogin = true
         const auth = { type: "api", key, metadata: { ...current?.metadata, connection } }
-        return { baseURL, api, warnings, first: !current?.key, count: Object.keys(models).length, auth }
+        return { baseURL, api, warnings, first: !current?.key, methodChanged, count: Object.keys(models).length, auth }
       }
       if (request.action !== "detect") throw new Error("Unsupported Jellytoken operation")
       const deadline = Date.now() + 40000

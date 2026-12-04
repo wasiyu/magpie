@@ -353,6 +353,21 @@ func manageJellytoolSetup(ctx context.Context, in map[string]any) (map[string]an
 				return nil, err
 			}
 		}
+		// Moving between a browser sign-in and a manual key replaces the
+		// credential the picks were made for, so they start over: the provider
+		// serves none (Select none, not the vendor list) until models are
+		// chosen again. Agents stay wired; nothing is disconnected.
+		if result["methodChanged"] == true {
+			p, err := provider.Find("jellytoken")
+			if err == nil {
+				p.Models, p.NoModels, p.BestInFamily = nil, true, false
+				p.PickedFrom, p.Delisted, p.DelistedAt = nil, nil, time.Time{}
+				err = provider.Save(*p)
+			}
+			if err != nil {
+				return nil, err
+			}
+		}
 	}
 	return result, nil
 }

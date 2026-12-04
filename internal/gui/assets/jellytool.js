@@ -195,6 +195,9 @@
     try { connection = await api("jellytool/config", owner.jellytoken); }
     catch (e) { e.message = t(e.message); throw e; }
     if (connectionWarning()) status(connectionWarning());
+    // The save that follows must not write the editor's old picks back over
+    // the cleared ones.
+    return connection?.methodChanged === true;
   };
 
   // Recommendations follow the product tiers; GPT roles are fixed product picks.
@@ -580,9 +583,12 @@
     guideRevision++; renderQuickstart();
     $("#quickstart [data-step='models'] .guide-go")?.focus({ preventScroll: true });
   };
-  async function guideConnected(warnings, advanceVisit) {
+  async function guideConnected(warnings, advanceVisit, changed) {
     guideKey = guideError = loginNotice = ""; guideMode = ""; guideKeyVisible = false;
     guideMessage = [t("Jellytoken is connected. Continue with model selection."), ...(warnings || []).map((s) => t(s))].join(" ");
+    // A changed method's picks are gone on the server. Drop the picker's draft
+    // too, so reopening it cannot save the old method's selection back.
+    if (changed) { modelsAutoOpened = false; guideModels = null; guideModelsOpen = false; }
     if (view !== "quickstart") return; // entry reads the saved setup when the reader returns
     if (advanceVisit && advanceVisit === guideRead?.visit) modelsAutoOpened = false;
     await refreshQuickstart();
@@ -605,7 +611,7 @@
       if (attempt !== login || request !== attempt.request) return;
       if (reply?.status === "connected") {
         attempt.finishing = true;
-        await guideConnected(reply.warnings, attempt.advanceVisit);
+        await guideConnected(reply.warnings, attempt.advanceVisit, attempt.methodChanged === true || reply.methodChanged === true);
       } else if (["waiting", "saving"].includes(reply?.status) && (attempt.id || typeof reply.id === "string" && reply.id)) {
         attempt.id ||= reply.id;
         attempt.cancelling = false;
@@ -699,8 +705,10 @@
       if (!form.isConnected || !editingKey) return;
       if (guideChecking || login) return;
       if (!guideKey.trim()) { guideError = t("Paste your API key first"); guideRevision++; renderQuickstart(); document.querySelector("#jelly-guide-key")?.focus({ preventScroll: true }); return; }
-      // only a first connection moves on; replacing a key stays in step 1
-      const advanceVisit = !connected && scrollOnPurpose(e, 1000) && guideRead?.visit;
+      // only a first connection, or one that changes how it connects, moves
+      // on; replacing a key within one method stays in step 1
+      const go = scrollOnPurpose(e, 1000) && guideRead?.visit;
+      let advanceVisit = false;
       guideChecking = true; guideError = loginNotice = "";
       if (loginButton) loginButton.disabled = true;
       connect.disabled = key.disabled = true; connect.textContent = t("Verifying…");
@@ -708,7 +716,9 @@
       form.setAttribute("aria-busy", "true"); result.textContent = t("Verifying the key and loading models…");
       try {
         connection = await api("jellytool/key", { key: guideKey.trim() });
-        await guideConnected(connection.warnings, advanceVisit);
+        const changed = connection?.methodChanged === true;
+        advanceVisit = (changed || !connected) && go;
+        await guideConnected(connection.warnings, advanceVisit, changed);
       } catch (e) { guideError = e.message; }
       finally {
         guideChecking = false; redrawSource();
@@ -737,7 +747,8 @@
         } else {
           if (!canAuthorize) return;
           guideError = loginNotice = "";
-          login = { request: 0, advanceVisit: scrollOnPurpose(e, 1000) && guideRead?.visit };
+          login = { request: 0, advanceVisit: scrollOnPurpose(e, 1000) && guideRead?.visit,
+            methodChanged: signedIn === true && guideRead?.jellytoken?.accountLogin !== true };
           loginAction(login, signedIn === true ? "replace" : "start");
         }
         redrawSource();
@@ -907,13 +918,26 @@
     const card = page.querySelector(".guide"), head = card.querySelector(".guide-head");
     card.classList.add("qs-guide");
     card.querySelector(".guide-steps").append(agentUsage(g), imageSetup());
-    if (!g.unknown) head.querySelector(".guide-n").textContent = t("{n} of {m} setup steps done", { n: [g.source, g.models, g.agent].filter(Boolean).length, m: 3 });
+    // Jellytoken's page completes the agent step only after models are chosen:
+    // a method change clears them, so the reader is sent back to step 2 even
+    // with an agent still wired. The shared guide's independent rule is kept.
+    const agentDone = !g.unknown && g.agent && g.models;
+    if (!g.unknown) {
+      const agentStep = card.querySelector('.guide-step[data-step="agent"]');
+      if (agentStep) {
+        agentStep.classList.toggle("done", agentDone);
+        if (!agentDone) agentStep.querySelector(".guide-done-mark")?.remove();
+        const title = agentStep.querySelector(".guide-title")?.textContent || "";
+        agentStep.setAttribute("aria-label", (agentDone ? t("Done") + ": " : "") + title);
+      }
+    }
+    if (!g.unknown) head.querySelector(".guide-n").textContent = t("{n} of {m} setup steps done", { n: [g.source, g.models, agentDone].filter(Boolean).length, m: 3 });
     head.querySelector(".guide-h")?.remove();
     const intro = el("div", "qs-intro");
     intro.append(el("p", "qs-tagline", t("Every agent, any model, one connection; keep your existing subscriptions and switch models as needed.")));
     intro.append(el("p", "qs-description", t("Jellytool brings Jellytoken models together in one place, recommends models by task, and quickly connects them to the agents you use; your agents' existing subscriptions and sign-in methods stay unchanged while you switch models as needed.")));
     head.prepend(intro);
-    const pending = g.unknown ? -1 : [g.source, g.models, g.agent].indexOf(false);
+    const pending = g.unknown ? -1 : [g.source, g.models, agentDone].indexOf(false);
     // A step's title carries its state in words too: "Done" or "Next step".
     const titled = (title, index, done) => {
       const head = el("div", "qs-step-head");

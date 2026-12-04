@@ -40,6 +40,13 @@ function fixture(lang, theme) {
   const providers = () => ({ providers: [...(w.connected ? [row()] : []), ...(w.extraProviders || [])], presets: [], excluded: [], plugins: [{ id: "jellytoken", pid: "jellytoken", name: "Jellytoken", icon: "jellytoken", single: true, methods: [{ type: "api", label: "API key" }] }], gateway: { running: true, window: true } });
   const state = () => ({ agents: [...(w.wired || w.offerCodex ? [{ id: "codex", name: "Codex", icon: "generic", path: "/fixture/codex", wired: w.wired, fields: [{ key: "model", value: "jellytoken/m1", options: [{ value: "jellytoken/m1", ref: "jellytoken/m1", label: "m1" }] }] }] : []), ...(w.extraAgents || [])], profiles: [], served: w.chosen.length + (w.extraProviders || []).reduce((n, p) => n + p.chosen.length, 0), settings: { lang, theme } });
   const config = () => ({ baseURL: w.baseURL, api: w.api, signedIn: w.connected, accountLogin: !!w.accountLogin });
+  // A save that moves the connection between the browser account and a manual
+  // key clears the model picks, as the server does, and says so.
+  const save = (was) => {
+    const changed = !!was.key && !!was.accountLogin !== !!w.accountLogin;
+    if (changed) w.chosen = [];
+    return changed ? { methodChanged: true } : {};
+  };
   w.serve = async (route) => {
     const req = route.request(), u = new URL(req.url());
     const json = (body, status = 200) => route.fulfill({ json: body, status });
@@ -64,9 +71,10 @@ function fixture(lang, theme) {
       if (u.pathname === "/api/jellytool/key" || u.pathname === "/api/jellytool/config") {
         if (body.key === "bad-key") return json({ error: "invalid fixture key" }, 400);
         if (w.keyWait) await w.keyWait;
+        const was = { key: w.key, accountLogin: w.accountLogin };
         w.connected = true; if (body.key && body.key !== w.key) w.accountLogin = false; w.key = body.key || w.key;
         w.baseURL = body.baseURL || w.baseURL; w.api = body.api || w.api;
-        return json(config());
+        return json({ ...config(), ...save(was) });
       }
       if (u.pathname === "/api/jellytool/detect") return json({ results: (body.models?.length ? body.models : ["m1"]).flatMap((model) => ["openai", "responses", "anthropic", "gemini", "decide"].map((protocol) => ({ protocol, model, base: body.baseURL, ok: protocol === "responses", status: protocol === "responses" ? 200 : 404, error: protocol === "responses" ? "" : "HTTP 404" }))) });
       if (u.pathname === "/api/agents/connect/codex") { w.wired = true; return json(state()); }
@@ -143,8 +151,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     w.login = (body, json) => {
       if (body.action === "replace") return json({ status: "waiting", id: "replace-id", verificationCode: "012345" });
       assert.deepEqual(body, { action: "status", id: "replace-id" });
-      w.key = "fixture-authorized"; w.accountLogin = true;
-      return json({ status: "connected", warnings: ["fixture replacement complete"] });
+      w.key = "fixture-authorized"; w.accountLogin = true; w.chosen = [];
+      return json({ status: "connected", warnings: ["fixture replacement complete"], methodChanged: true });
     };
     await page.route("**/*", w.serve);
     await page.goto("http://jellytool.fixture/?view=quickstart");
@@ -157,7 +165,57 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     assert.deepEqual(w.posts, [{path:"/api/jellytool/login", body:{action:"replace"}}, {path:"/api/jellytool/login", body:{action:"status", id:"replace-id"}}]);
     assert.equal(await form.locator(".qs-current-method").textContent(), "当前接入方式 · Jellytoken 账号授权");
     assert.equal(w.key, "fixture-authorized");
-    assert.deepEqual(w.chosen, ["m1"]);
+    assert.deepEqual(w.chosen, [], "a changed method drops the old key's model picks");
+    await modelsOpen(page);
+    assert.equal(await stepDone(page, "models"), false, "step 2 waits for a new selection");
+  });
+
+  test(`${engine}: switching connection method clears picks and returns to model selection`, async (t) => {
+    const { context, page } = await newPage(engine, { reducedMotion: "reduce" });
+    t.after(() => closePage(context));
+    const w = fixture("en", "light");
+    Object.assign(w, { connected: true, wired: true, key: "fixture-manual", chosen: ["m1"] });
+    w.login = (body, json) => {
+      if (body.action === "replace") return json({ status: "waiting", id: "switch-id" });
+      assert.deepEqual(body, { action: "status", id: "switch-id" });
+      w.key = "fixture-authorized"; w.accountLogin = true; w.chosen = [];
+      return json({ status: "connected", methodChanged: true });
+    };
+    await page.route("**/*", w.serve);
+    await page.goto("http://jellytool.fixture/?view=quickstart");
+    assert.equal(await stepDone(page, "source"), true);
+    assert.equal(await stepDone(page, "models"), true);
+    assert.equal(await stepDone(page, "agent"), true);
+    assert.equal(await page.locator(".guide-n").textContent(), await page.evaluate(() => t("{n} of {m} setup steps done", { n: 3, m: 3 })));
+    const form = page.locator("#quickstart .qs-key-form");
+    await form.getByRole("button", { name: "Change connection method" }).click();
+    await form.locator(".qs-login").click();
+    await modelsOpen(page);
+    assert.deepEqual(w.chosen, [], "the old method's picks are gone");
+    assert.equal(await stepDone(page, "models"), false);
+    assert.equal(await stepDone(page, "agent"), false, "a wired agent waits for models again");
+    assert.equal(await page.locator(".guide-n").textContent(), await page.evaluate(() => t("{n} of {m} setup steps done", { n: 1, m: 3 })));
+    assert.equal(await page.locator('#quickstart [data-step="models"] .qs-step-tag').textContent(), await page.evaluate(() => t("Next step")));
+    assert.equal(await page.locator("#qs-model-picker .jelly-model-count").textContent(), await page.evaluate(() => t("{n} selected", { n: 0 })), "the reopened picker starts empty");
+  });
+
+  test(`${engine}: replacing a key within one method keeps saved picks`, async (t) => {
+    const { context, page } = await newPage(engine, { reducedMotion: "reduce" });
+    t.after(() => closePage(context));
+    const w = fixture("en", "light");
+    Object.assign(w, { connected: true, wired: true, key: "fixture-manual-a", chosen: ["m1"] });
+    await page.route("**/*", w.serve);
+    await page.goto("http://jellytool.fixture/?view=quickstart");
+    const form = page.locator("#quickstart .qs-key-form");
+    await form.getByRole("button", { name: "Change connection method" }).click();
+    await form.locator(".qs-manual").click();
+    await form.locator("#jelly-guide-key").fill("fixture-manual-b");
+    await form.getByRole("button", { name: "Save new API key", exact: true }).click();
+    await page.locator("#jelly-guide-key").waitFor({ state: "detached" });
+    assert.deepEqual(w.chosen, ["m1"], "a same-method renewal keeps the picks");
+    assert.equal(await stepDone(page, "models"), true);
+    assert.equal(await stepDone(page, "agent"), true);
+    assert.equal(await page.locator('#quickstart [data-step="models"] .guide-go').getAttribute("aria-expanded"), "false");
   });
 
   test(`${engine}: browser sign-in recovers from errors and ignores a cancelled poll`, async (t) => {
@@ -259,6 +317,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 // With Jellytoken connected and no model chosen, step 2 is next and its
 // picker is open from the start; this waits for that instead of clicking,
 // since a click would fold it away.
+const stepDone = (page, step) => page.locator(`#quickstart .guide-step[data-step="${step}"]`).evaluate((e) => e.classList.contains("done"));
+
 async function modelsOpen(page) {
   await page.locator('#quickstart [data-step="models"] .guide-go[aria-expanded="true"]').waitFor();
 }
@@ -530,15 +590,15 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const writes = w.posts.length, reads = w.providerReads;
       w.signedOut = true; await revisit();
       assert(w.providerReads > reads, "entering Quick Start rechecks provider state");
-      assert.deepEqual(await done(), ["agent"], "signed-out provider and its stale served count cannot complete setup");
+      assert.deepEqual(await done(), [], "signed-out provider, its stale served count and a wired Agent cannot complete setup");
       assert.deepEqual(w.chosen, ["m1"], "checking does not erase saved model picks");
       assert.equal(await guide.locator('.qs-change').isVisible(), true, "signed-out setup can be configured again");
       w.signedOut = false; w.off = true; await revisit();
-      assert.deepEqual(await done(), ["agent"], "disabled provider is not a usable source");
+      assert.deepEqual(await done(), [], "disabled provider is not a usable source");
       w.off = false; w.connected = false; await revisit();
-      assert.deepEqual(await done(), ["agent"], "removed provider does not inherit cached completion");
+      assert.deepEqual(await done(), [], "removed provider does not inherit cached completion");
       w.connected = true; w.chosen = []; await revisit();
-      assert.deepEqual(await done(), ["source", "agent"], "cleared model selection is read on entry");
+      assert.deepEqual(await done(), ["source"], "cleared model selection is read on entry; a wired Agent waits for models");
       w.chosen = ["m1"]; w.wired = false; await revisit();
       assert.deepEqual(await done(), ["source", "models"], "disconnected Agent is read on entry");
       w.wired = true; await revisit();
@@ -550,7 +610,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await readable(page);
       w.signedOut = true;
       await guide.locator('.guide-check button').click(); await settled();
-      assert.deepEqual(await done(), ["agent"], "retry rechecks the current configuration");
+      assert.deepEqual(await done(), [], "retry rechecks the current configuration");
       w.signedOut = false; await page.evaluate(() => load(true)); await settled();
       assert.deepEqual(await done(), ["source", "models", "agent"], "window focus refresh also rereads provider status");
 
@@ -567,7 +627,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const oldResponse = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/providers");
       releaseOld(); await (await oldResponse).finished();
       await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-      assert.deepEqual(await done(), ["agent"], "late response cannot restore checks from an earlier visit");
+      assert.deepEqual(await done(), [], "late response cannot restore checks from an earlier visit");
       assert.equal(await page.evaluate(() => view), "quickstart");
       assert.equal(w.posts.length, writes, "entry checks only read; they do not change provider, model or Agent configuration");
       assert.deepEqual(errors, []);
