@@ -76,6 +76,7 @@ body.window.mac.side-nav .side-top { height: 56px; padding: 0 18px; }
 #view-quickstart > #quickstart { padding-top: 8px; }
 #quickstart .qs-guide { padding: 0 0 24px; border: 0; border-radius: 0; background: transparent; }
 #quickstart .qs-guide .guide-head { align-items: flex-start; justify-content: space-between; gap: 20px; margin: 0 0 24px; }
+#quickstart .qs-env { flex: none; align-self: center; padding: 2px 8px; border: 1px solid currentColor; border-radius: 999px; color: var(--err, #c2410c); font-size: 11px; font-weight: 700; letter-spacing: .08em; }
 #quickstart .qs-intro { display: flex; flex: 1 1 auto; flex-direction: column; align-items: flex-start; min-width: 0; }
 #quickstart .qs-tagline { width: 100%; margin: 0; color: var(--fg); font-size: 22px; line-height: 1.35; font-weight: 650; letter-spacing: -.35px; }
 #quickstart .qs-description { width: 100%; margin: 8px 0 0; color: var(--fg-2); font-size: 13px; line-height: 1.65; }

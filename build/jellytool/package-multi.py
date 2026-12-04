@@ -600,7 +600,7 @@ def build_target(root, go, target, bun, staging, args, env, host):
         resources = package_dir / "jellytool-resources"
     binary.parent.mkdir(parents=True, exist_ok=True)
     resources.mkdir(parents=True, exist_ok=True)
-    ldflags = f"-X main.version={args.version}"
+    ldflags = f"-X main.version={args.version} -X github.com/yetone/magpie/internal/product.JellytokenEnv={args.jellytoken_env}"
     if args.update_feed:
         ldflags += f" -X github.com/yetone/magpie/internal/update.JellytoolFeed={args.update_feed}"
     if goos == "windows":
@@ -689,6 +689,8 @@ def main(argv=None):
     parser.add_argument("--version", default="dev", help="Jellytool release version")
     parser.add_argument("--build", default="", help="numeric build marker for a local versioned artifact")
     parser.add_argument("--update-feed", default="", help="HTTPS URL of the Jellytool update JSON")
+    parser.add_argument("--jellytoken-env", default="production", choices=["production", "staging"],
+                        help="Jellytoken environment this build signs in to (default: production)")
     parser.add_argument("--sign-identity", default=os.environ.get("JELLYTOOL_SIGN_IDENTITY", ""),
                         help='macOS: "Developer ID Application: …" certificate to sign the app and DMG (env JELLYTOOL_SIGN_IDENTITY)')
     parser.add_argument("--notary-profile", default=os.environ.get("JELLYTOOL_NOTARY_PROFILE", ""),

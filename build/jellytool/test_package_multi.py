@@ -76,7 +76,7 @@ class PackageMultiTests(unittest.TestCase):
             (staging / "Jellytool-macOS-Apple-Silicon.dmg").touch()
             return "Jellytool-macOS-Apple-Silicon.dmg"
 
-        args = SimpleNamespace(version="0.1.0", build="1", update_feed="",
+        args = SimpleNamespace(version="0.1.0", build="1", update_feed="", jellytoken_env="production",
                                sign_identity=sign_identity, notary_profile=notary_profile)
         with patch.object(packager.subprocess, "run", side_effect=run), \
                 patch.object(packager, "stage_icon"), \
@@ -260,7 +260,7 @@ class PackageMultiTests(unittest.TestCase):
                     raise subprocess.CalledProcessError(1, command)
                 return subprocess.CompletedProcess(command, 0, "", "")
 
-            args = SimpleNamespace(version="0.2.3", build="", update_feed="", sign_identity="", notary_profile="")
+            args = SimpleNamespace(version="0.2.3", build="", update_feed="", jellytoken_env="production", sign_identity="", notary_profile="")
             with patch.object(packager.subprocess, "run", side_effect=run), \
                     self.assertRaises(subprocess.CalledProcessError):
                 packager.build_target(folder, Path("/go/bin/go"), "windows/amd64", bun, staging, args, {"PATH": "/bin"}, "darwin/arm64")
@@ -311,7 +311,7 @@ class PackageMultiTests(unittest.TestCase):
                                   {"id": "n1", "status": "Invalid"})
 
     def test_signing_options_are_checked(self):
-        base = dict(version="dev", build="", update_feed="")
+        base = dict(version="dev", build="", update_feed="", jellytoken_env="production")
         with self.assertRaisesRegex(ValueError, "requires --sign-identity"):
             packager.validate_options(SimpleNamespace(**base, sign_identity="", notary_profile="p"))
         with self.assertRaisesRegex(ValueError, "Developer ID Application"):

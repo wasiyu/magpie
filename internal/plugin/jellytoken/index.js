@@ -1,13 +1,8 @@
 const ID = "jellytoken"
 const ORIGIN = "https://aiservice.jellytoken.com"
-const stagingAPI = "https://pre-aiservice.gamenow.club/v1"
-const stagingKeyError = "This account key requires the Jellytoken staging API. Enter a different key for this endpoint."
-
-function stagingFetch(input, init) {
-  const url = new URL(input)
-  if (!url.href.startsWith(stagingAPI + "/")) throw new Error(stagingKeyError)
-  return fetch(url, { ...init, redirect: "manual" })
-}
+// Only a staging build pins its signed-in key (product.JellytokenSite.Pinned),
+// and only staging issues such keys, so the message names it.
+const pinnedKeyError = "This account key requires the Jellytoken staging API. Enter a different key for this endpoint."
 
 const packages = { openai: "@ai-sdk/openai-compatible", responses: "@ai-sdk/openai", anthropic: "@ai-sdk/anthropic", gemini: "@ai-sdk/google", decide: "@ai-sdk/openai-compatible" }
 
@@ -167,7 +162,7 @@ async function catalog(c, key, warnings = []) {
       skipped++
       continue
     }
-    if (c.accountLogin && kind !== "TEXT") continue // media uses /api/ai/tasks outside /v1
+    if (c.pinned && kind !== "TEXT") continue // media uses /api/ai/tasks outside the pinned /v1
     if (Object.hasOwn(models, row.id)) { skipped++; continue }
     // Type describes output, not protocol, vision input, tools or pricing.
     Object.defineProperty(models, row.id, { enumerable: true, value: {
@@ -197,13 +192,32 @@ export default {
       }
       origin = url.origin
     }
-    const connection = (auth, draft = {}) => {
+    // The model API this build's sign-in pins its key to, from the Go side
+    // (startJellytoolPlugins): a staging build hands it, a production build
+    // doesn't, and its signed-in key goes wherever a key entered by hand may.
+    let accountAPI = ""
+    if (options.accountAPI !== undefined) {
+      let url
+      try { url = new URL(options.accountAPI) } catch { throw new Error("Jellytoken account API must be an HTTPS URL") }
+      if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash || !/\/v1\/?$/.test(url.pathname)) {
+        throw new Error("Jellytoken account API must be an HTTPS URL ending in /v1")
+      }
+      accountAPI = url.href.replace(/\/+$/, "")
+    }
+    const pinnedFetch = (input, init) => {
+      const url = new URL(input)
+      if (!url.href.startsWith(accountAPI + "/")) throw new Error(pinnedKeyError)
+      return fetch(url, { ...init, redirect: "manual" })
+    }
+    // check: false only for reading the saved connection (config), so a key
+    // another environment's build left can still be shown and replaced.
+    const connection = (auth, draft = {}, { check = true } = {}) => {
       const saved = auth?.metadata?.connection || {}
       const api = draft.api ?? saved.api ?? "responses"
       if (!Object.hasOwn(packages, api)) throw new Error("Unsupported Jellytoken protocol")
-      // A browser key pins the staging pair. A different key entered without
-      // an address is a manual one, checked at the default API rather than
-      // silently at the staging address that key is not issued for.
+      // A browser key keeps the address it was saved for. A different key
+      // entered without an address is a manual one, checked at the default
+      // API rather than at the sign-in's address it was not issued for.
       const reuse = !draft.key?.trim() || draft.key.trim() === auth?.key?.trim()
       const raw = draft.baseURL ?? (saved.accountLogin && !reuse ? origin + "/v1" : saved.baseURL) ?? origin + "/v1"
       let url
@@ -212,15 +226,16 @@ export default {
       if ((!test && url.protocol !== "https:") || url.username || url.password || url.search || url.hash) throw new Error("Jellytoken Base URL must use HTTPS without credentials, query or fragment")
       const root = url.href.replace(/\/+$/, "").replace(/\/v1(?:beta)?$/, "")
       const accountLogin = draft.accountLogin === true || (reuse && saved.accountLogin === true)
-      if (accountLogin && (root + "/v1" !== stagingAPI || api === "gemini")) throw new Error(stagingKeyError)
-      return { accountLogin, fetch: accountLogin ? stagingFetch : fetch, api, baseURL: root + (api === "anthropic" ? "" : api === "gemini" ? "/v1beta" : "/v1"), catalog: root + "/v1", wire: root + (api === "gemini" ? "/v1beta" : "/v1") }
+      const pinned = accountLogin && !!accountAPI
+      if (pinned && check && (root + "/v1" !== accountAPI || api === "gemini")) throw new Error(pinnedKeyError)
+      return { accountLogin, pinned, fetch: pinned ? pinnedFetch : fetch, api, baseURL: root + (api === "anthropic" ? "" : api === "gemini" ? "/v1beta" : "/v1"), catalog: root + "/v1", wire: root + (api === "gemini" ? "/v1beta" : "/v1") }
     }
     const headersFor = (api, key) => api === "anthropic" ? { "x-api-key": key, "anthropic-version": "2023-06-01" }
       : api === "gemini" ? { "x-goog-api-key": key } : { authorization: "Bearer " + key }
     const probe = async (c, key, api, model) => {
       const base = connection(null, { baseURL: c.baseURL, api })
-      if (c.accountLogin && api === "gemini") {
-        return { protocol: api, base: base.baseURL, model, ok: false, ms: 0, error: stagingKeyError }
+      if (c.pinned && api === "gemini") {
+        return { protocol: api, base: base.baseURL, model, ok: false, ms: 0, error: pinnedKeyError }
       }
       const path = { openai: "/chat/completions", responses: "/responses", anthropic: "/messages", gemini: "/models/" + encodeURIComponent(model) + ":generateContent", decide: "/systemone" }[api]
       const body = api === "responses" ? { model, input: "ping", max_output_tokens: 16 }
@@ -254,7 +269,7 @@ export default {
       } catch { return { protocol: api, base: base.baseURL, model, ok: false, ms: Date.now() - start, error: "Jellytoken connection failed or timed out" } }
     }
     const manage = async (current, request) => {
-      const c = connection(current, request)
+      const c = connection(current, request, { check: request.action !== "config" })
       const { baseURL, api } = c
       if (request.action === "config") return { baseURL, api, signedIn: !!current?.key, accountLogin: c.accountLogin }
       const key = credential(request.key?.trim() ? { type: "api", key: request.key } : current)

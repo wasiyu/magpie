@@ -316,6 +316,11 @@ func jellytoolConnectionRoute(rw http.ResponseWriter, r *http.Request) {
 		fail(rw, err)
 		return
 	}
+	if in["action"] == "config" && result != nil {
+		// the page marks a staging build's Get started, so a tester can tell
+		// which website its sign-in opens
+		result["env"] = product.Jellytoken().Env
+	}
 	writeJSON(rw, result)
 }
 

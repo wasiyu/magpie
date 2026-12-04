@@ -17,17 +17,19 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/yetone/magpie/internal/product"
 	"github.com/yetone/magpie/internal/provider"
 )
 
-// The staging pair stays together: a key issued at the console below is
-// validated against its model API regardless of later GUI edits.
-const jellyLoginSite = "https://jelly-pre.gamenow.club"
-const jellyLoginAPI = "https://pre-aiservice.gamenow.club/v1"
+// The website a sign-in opens and the model API its key is saved for come in
+// a pair from the build's environment (product.Jellytoken): a key issued at
+// that website is validated against that API regardless of later GUI edits.
+// An attempt keeps the pair it started with.
 const jellyLoginTTL = 10 * time.Minute
 
 type jellyLoginState struct {
@@ -52,6 +54,7 @@ type jellyLoginAttempt struct {
 	server   *http.Server
 	timer    *time.Timer
 	revision string
+	site     product.JellytokenSite
 }
 
 func (l *jellytoolLogin) route(w Windows, rw http.ResponseWriter, r *http.Request) {
@@ -128,15 +131,28 @@ func jellyLoginConfig(ctx context.Context) (revision string, signed bool, err er
 	base, bok := c["baseURL"].(string)
 	signed, sok := c["signedIn"].(bool)
 	revision, _ = c["revision"].(string)
+	accountLogin, _ := c["accountLogin"].(bool)
 	if !bok || !sok || base == "" || revision == "" {
 		return "", false, errors.New("Could not read the Jellytoken connection")
 	}
-	// The empty account has the bundled provider's normal production default.
-	// Nothing is sent there: the callback always supplies the staging address.
-	if base != "https://aiservice.jellytoken.com/v1" && base != jellyLoginAPI {
+	if !jellyLoginReplaces(base, accountLogin) {
 		return "", false, errors.New("Restore the default Jellytoken endpoint or enter your key manually")
 	}
 	return revision, signed, nil
+}
+
+// jellyLoginReplaces reports whether a sign-in may replace the saved
+// connection at base. Nothing is sent to base: the callback saves this
+// build's own API. A manual key keeps an address the user chose (another
+// endpoint, or a staging Base URL typed in a production build) until they
+// put the default back. The empty account reads as the production default.
+// A key an earlier sign-in saved is replaced whatever environment's build
+// made it, so a tester moving between builds signs in again.
+func jellyLoginReplaces(base string, accountLogin bool) bool {
+	if base == product.JellytokenAPI || base == product.Jellytoken().API {
+		return true
+	}
+	return accountLogin && slices.Contains(product.JellytokenAPIs(), base)
 }
 
 func (l *jellytoolLogin) start(ctx context.Context, w Windows, replace bool) (jellyLoginState, error) {
@@ -172,7 +188,7 @@ func (l *jellytoolLogin) start(ctx context.Context, w Windows, replace bool) (je
 	rand.Read(nonce[:])
 	// Match verificationCode on the console, including leading zeroes.
 	code := fmt.Sprintf("%06d", binary.BigEndian.Uint32(nonce[:4])%1_000_000)
-	a := &jellyLoginAttempt{jellyLoginState: jellyLoginState{Status: "waiting", ID: rand.Text(), VerificationCode: code}, state: base64.RawURLEncoding.EncodeToString(nonce[:]), private: private, revision: revision}
+	a := &jellyLoginAttempt{jellyLoginState: jellyLoginState{Status: "waiting", ID: rand.Text(), VerificationCode: code}, state: base64.RawURLEncoding.EncodeToString(nonce[:]), private: private, revision: revision, site: product.Jellytoken()}
 	l.current = a
 	a.server = &http.Server{ReadTimeout: 10 * time.Second, WriteTimeout: 80 * time.Second, MaxHeaderBytes: 8192, Handler: http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) { l.callback(a, w, ln.Addr().String(), rw, r) })}
 	a.timer = time.AfterFunc(jellyLoginTTL, func() {
@@ -187,7 +203,7 @@ func (l *jellytoolLogin) start(ctx context.Context, w Windows, replace bool) (je
 	l.mu.Unlock()
 	go func() { _ = a.server.Serve(ln); _ = ln.Close() }()
 	q := url.Values{"port": {fmt.Sprint(ln.Addr().(*net.TCPAddr).Port)}, "state": {a.state}, "pub": {base64.RawURLEncoding.EncodeToString(pub)}}
-	if err := w.OpenURL(jellyLoginSite + "/connect/jellytool?" + q.Encode()); err != nil {
+	if err := w.OpenURL(a.site.Login + "/connect/jellytool?" + q.Encode()); err != nil {
 		l.mu.Lock()
 		if a.Status == "waiting" {
 			a.finish("failed", "Could not open the system browser")
@@ -250,7 +266,7 @@ func (l *jellytoolLogin) callback(a *jellyLoginAttempt, w Windows, host string, 
 		rw.WriteHeader(405)
 		return
 	}
-	if r.Header.Get("Origin") != jellyLoginSite {
+	if r.Header.Get("Origin") != a.site.Login {
 		rw.WriteHeader(403)
 		return
 	}
@@ -295,7 +311,7 @@ func (l *jellytoolLogin) callback(a *jellyLoginAttempt, w Windows, host string, 
 		err = errors.New("connection changed")
 	}
 	if err == nil {
-		result, err = manageJellytoolSetup(ctx, map[string]any{"action": "save", "baseURL": jellyLoginAPI, "key": key, "requireRevision": a.revision, "accountLogin": true})
+		result, err = manageJellytoolSetup(ctx, map[string]any{"action": "save", "baseURL": a.site.API, "key": key, "requireRevision": a.revision, "accountLogin": true})
 	}
 	l.mu.Lock()
 	if err != nil {

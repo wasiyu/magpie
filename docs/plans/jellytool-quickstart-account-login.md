@@ -1,6 +1,7 @@
 # Jellytool 快速上手 · 登录 Jellytoken 接入供应商
 
 预发联调版本面向 macOS 和 Windows。授权站点为 `https://jelly-pre.gamenow.club/`，模型接口采用模型服务仓库 `docs/jellysub/预发验证指南.md` 记录的 `https://pre-aiservice.gamenow.club/v1`。测试账号的真实授权和模型访问仍待验收。
+正式环境使用打包时开关：`--jellytoken-env production`（默认）打开 `https://www.jellytoken.com/connect/jellytool`，Key 保存给 `https://aiservice.jellytoken.com/v1`，不限制协议、图片和视频；`--jellytoken-env staging` 保持本文的预发站点，并把登录 Key 固定在该预发地址的文本模型。未知取值启动即失败，不会静默当正式包。`GET /api/jellytool/config` 返回 `env`，预发包在快速上手标题旁标 STAGING。
 
 ## 一、用户看到什么
 

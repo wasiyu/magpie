@@ -3,14 +3,17 @@ import { test } from 'node:test';
 import plugin from './jellytoken/index.js';
 
 const staging = 'https://pre-aiservice.gamenow.club/v1';
+const pinnedKeyError = 'This account key requires the Jellytoken staging API. Enter a different key for this endpoint.';
 
+// A staging build hands the plugin its account API (startJellytoolPlugins);
+// the key it signs in with stays there, text only.
 test('browser credential stays on the staging API after save and reload', async (t) => {
   const calls = [];
   t.mock.method(globalThis, 'fetch', async (url, init) => {
     calls.push({ url: String(url), headers: new Headers(init.headers), redirect: init.redirect });
     return Response.json({ data: [{ id: 'fixture', type: 'TEXT' }, { id: 'image', type: 'IMAGE' }] });
   });
-  const { auth } = await plugin.server();
+  const { auth } = await plugin.server(undefined, { accountAPI: staging });
   const saved = await auth.jellytool(undefined, { action: 'save', accountLogin: true, key: 'fixture-login', baseURL: staging });
   assert.equal(saved.count, 1);
   assert.equal(saved.methodChanged, false);
@@ -36,7 +39,7 @@ test('browser credential stays on the staging API after save and reload', async 
   assert.equal(calls.at(-1).headers.get('authorization'), 'Bearer fixture-manual');
 });
 
-test('a manual key is checked at its own address, not the browser key\'s staging one', async (t) => {
+test('a manual key is checked at its own address, not the browser key\'s', async (t) => {
   const calls = [];
   t.mock.method(globalThis, 'fetch', async (url) => {
     calls.push(String(url));
@@ -57,4 +60,31 @@ test('a manual key is checked at its own address, not the browser key\'s staging
   const again = await auth.jellytool(manual.auth, { action: 'save', key: 'login-key' });
   assert.equal(again.baseURL, staging);
   assert.deepEqual(calls, [staging + '/models', 'https://aiservice.jellytoken.com/v1/models', staging + '/models', staging + '/models']);
+});
+
+// A production build hands no account API: its signed-in key reaches every
+// protocol and endpoint a key entered by hand does.
+test('a production build does not pin a browser credential', async (t) => {
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    calls.push(String(url));
+    return Response.json({ data: [{ id: 'fixture', type: 'TEXT' }] });
+  });
+  const { auth } = await plugin.server();
+  const saved = await auth.jellytool(undefined, { action: 'save', accountLogin: true, key: 'fixture-login', baseURL: 'https://aiservice.jellytoken.com/v1' });
+  assert.equal(saved.baseURL, 'https://aiservice.jellytoken.com/v1');
+  assert.equal(saved.auth.metadata.connection.accountLogin, true);
+  // Every protocol, and an address the user chooses for it.
+  const gemini = await auth.jellytool(saved.auth, { action: 'save', key: 'fixture-login', baseURL: 'https://custom.invalid/v1', api: 'gemini' });
+  assert.equal(gemini.baseURL, 'https://custom.invalid/v1beta');
+  // Text and Gemini pass the production key through, where a staging build
+  // refuses them off its own address and protocol.
+  const wire = 'https://aiservice.jellytoken.com/v1';
+  const loader = await auth.loader(async () => saved.auth);
+  await loader.fetch(wire + '/responses', { method: 'POST' });
+  const detected = await auth.jellytool(saved.auth, { action: 'detect', models: ['fixture'] });
+  assert.ok(!detected.results.some(r => r.error === pinnedKeyError));
+  assert.ok(calls.includes(wire + '/responses'));
+  // Gemini is no longer refused before the request: its probe goes out.
+  assert.ok(calls.some(r => r === 'https://aiservice.jellytoken.com/v1beta/models/fixture:generateContent'));
 });

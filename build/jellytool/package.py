@@ -16,6 +16,8 @@ parser.add_argument('--output', type=Path, required=True, help='new Jellytool.ap
 parser.add_argument('--version', default='dev', help='Jellytool release version, e.g. 0.1.0 (default: dev)')
 parser.add_argument('--build', default='', help='CFBundleVersion build marker, e.g. 20261115.1')
 parser.add_argument('--update-feed', default='', help='HTTPS URL of the Jellytool update JSON')
+parser.add_argument('--jellytoken-env', default='production', choices=['production', 'staging'],
+                    help='Jellytoken environment this build signs in to (default: production)')
 args = parser.parse_args()
 if args.version != 'dev' and not re.fullmatch(r'(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)', args.version):
     parser.error('version must be dev or a release version such as 0.1.0')
@@ -43,7 +45,7 @@ macos = output / 'Contents/MacOS'
 resources = output / 'Contents/Resources'
 macos.mkdir(parents=True)
 resources.mkdir()
-ldflags = f'-X main.version={args.version}'
+ldflags = f'-X main.version={args.version} -X github.com/yetone/magpie/internal/product.JellytokenEnv={args.jellytoken_env}'
 if args.update_feed:
     ldflags += f' -X github.com/yetone/magpie/internal/update.JellytoolFeed={args.update_feed}'
 # Bun 1.4.2 needs macOS 13, so the cgo objects and LSMinimumSystemVersion

@@ -20,6 +20,7 @@ import (
 
 	"github.com/yetone/magpie/internal/netproxy"
 	"github.com/yetone/magpie/internal/proc"
+	"github.com/yetone/magpie/internal/product"
 )
 
 //go:embed jellytoken/index.js jellytoken/package.json jellytoken/recommendations.json
@@ -205,7 +206,7 @@ func startJellytoolPlugins(ctx context.Context, resources, data string, testOpti
 	defer cancel()
 	err = h.call(startCtx, "init", map[string]any{
 		"authPath": filepath.Join(data, "plugin-auth.json"), "directory": data,
-		"plugins": []map[string]any{{"spec": filepath.Join(dir, "index.js"), "target": filepath.Join(dir, "index.js"), "options": testOptions}},
+		"plugins": []map[string]any{{"spec": filepath.Join(dir, "index.js"), "target": filepath.Join(dir, "index.js"), "options": jellytokenOptions(testOptions)}},
 	}, &result)
 	if err == nil && (len(result.Plugins) != 1 || result.Plugins[0].Error != "") {
 		err = errors.New("Jellytool bundled plugin did not load")
@@ -216,6 +217,24 @@ func startJellytoolPlugins(ctx context.Context, resources, data string, testOpti
 		return nil, err
 	}
 	return &JellytoolPlugins{h: h}, nil
+}
+
+// jellytokenOptions are what the bundled plugin is started with: the model
+// API this build's sign-in pins its key to, when it pins one (a staging
+// build, product.Jellytoken), and a test's own options over them. Nothing
+// read from the user's files reaches them.
+func jellytokenOptions(testOptions map[string]any) map[string]any {
+	options := map[string]any{}
+	if site := product.Jellytoken(); site.Pinned {
+		options["accountAPI"] = site.API
+	}
+	for k, v := range testOptions {
+		options[k] = v
+	}
+	if len(options) == 0 {
+		return nil
+	}
+	return options
 }
 
 // jellytoolHostEnv is the bundled host's whole environment: no preloads,

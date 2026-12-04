@@ -46,6 +46,9 @@
     if (web || mode !== "window") return;
     const c = await api("jellytool/config");
     if (typeof c?.signedIn !== "boolean") throw new Error(t("Could not read the Jellytoken connection"));
+    // A staging test build says which website its sign-in opens; the packager
+    // chose it, and nothing in the app changes it.
+    document.body.dataset.jellytokenEnv = c.env || "production";
     return c;
   };
   const redrawSource = () => { guideRevision++; renderQuickstart(); };
@@ -927,6 +930,12 @@
   window.jellytoolQuickstart = (page, g, focused) => {
     const card = page.querySelector(".guide"), head = card.querySelector(".guide-head");
     card.classList.add("qs-guide");
+    if (document.body.dataset.jellytokenEnv === "staging" && !head.querySelector(".qs-env")) {
+      // Not translated: a build marker a tester reads, like the version.
+      const env = el("span", "qs-env", "STAGING");
+      env.title = "Staging test build: sign-in opens the staging website, and the key it brings is kept on the staging API";
+      head.append(env);
+    }
     card.querySelector(".guide-steps").append(agentUsage(g), imageSetup());
     // Jellytoken's page completes the agent step only after models are chosen:
     // a method change clears them, so the reader is sent back to step 2 even

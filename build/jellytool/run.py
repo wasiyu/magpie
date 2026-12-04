@@ -169,6 +169,8 @@ def main(argv=None):
     parser.add_argument("--version", default="dev", help="Jellytool release version (default: dev)")
     parser.add_argument("--build", default="", help="numeric build marker for a local versioned artifact")
     parser.add_argument("--update-feed", default="", help="HTTPS URL of the Jellytool update JSON")
+    parser.add_argument("--jellytoken-env", default="production", choices=["production", "staging"],
+                        help="Jellytoken environment this build signs in to (default: production)")
     args = parser.parse_args(argv)
     if sys.platform != "darwin":
         parser.error("this command requires macOS")
@@ -186,7 +188,7 @@ def main(argv=None):
     app = folder / "Jellytool.app"
     env = dict(os.environ, PATH=str(go.parent) + os.pathsep + os.environ.get("PATH", ""))
     print(f"Building {app}\nGo: {go}\nBun: {bun}", flush=True)
-    subprocess.run([sys.executable, str(root / "build/jellytool/package.py"), "--bun", str(bun), "--output", str(app), "--version", args.version, "--build", args.build, "--update-feed", args.update_feed], cwd=root, env=env, check=True)
+    subprocess.run([sys.executable, str(root / "build/jellytool/package.py"), "--bun", str(bun), "--output", str(app), "--version", args.version, "--build", args.build, "--update-feed", args.update_feed, "--jellytoken-env", args.jellytoken_env], cwd=root, env=env, check=True)
     # A failed build leaves the current app running. The existing launcher
     # owns shutdown, the instance lock and native readiness checks.
     def start(installed):
