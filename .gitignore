@@ -16,3 +16,6 @@ __pycache__/
 *.pyc
 /assets/mcp-test.png
 /assets/seaside.png
+
+# Jellytool packages built for the owner to verify (not handed out from the tree)
+/build/jellytool/out/

@@ -81,6 +81,11 @@ digests pinned in `internal/plugin/bun.go` (zips) and
 `internal/plugin/jellytool_bundle.go` (Windows `bun.exe`): x64 Windows takes
 the baseline build, Intel macOS the plain `bun-darwin-x64`.
 
+Build the owner-check packages into `build/jellytool/out/<version>/`, which
+git ignores. `package-multi.py` refuses an output directory that already
+exactly exists, so a rebuild of the same version moves the old folder aside
+(or raises only the build marker's `<n>`).
+
 Keep the filenames from `package-multi.py` when handing out or uploading packages.
 See [installer filenames](docs/subsystems/gui-shell.md#jellytool-installer-filenames)
 for all four names and the versioned OSS folder.
