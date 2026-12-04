@@ -12,6 +12,7 @@ import (
 
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/pluginrt"
+	"github.com/yetone/magpie/internal/product"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
 	_ "github.com/yetone/magpie/plugins/all"
@@ -126,7 +127,12 @@ func TestBootSaysBuiltinsOff(t *testing.T) {
 	if _, err := pluginrt.Settle(); err != nil {
 		t.Fatal(err)
 	}
-	if b := boot(); !strings.Contains(b, `"featuresOff":[]`) {
+	// a Jellytool install starts with the Usage page off (pluginrt's default)
+	start, essentials := `"featuresOff":[]`, `"featuresOff":["groups","otel","sessions","warmups"]`
+	if product.Jellytool {
+		start, essentials = `"featuresOff":["usage"]`, `"featuresOff":["groups","otel","sessions","usage","warmups"]`
+	}
+	if b := boot(); !strings.Contains(b, start) {
 		t.Fatalf("an install as it starts: %s", b)
 	}
 	if err := pluginrt.SetPreset(pluginrt.PresetEssentials); err != nil {
@@ -135,7 +141,7 @@ func TestBootSaysBuiltinsOff(t *testing.T) {
 	if err := pluginrt.Set("library", true); err != nil {
 		t.Fatal(err)
 	}
-	if b := boot(); !strings.Contains(b, `"featuresOff":["groups","otel","sessions","warmups"]`) {
+	if b := boot(); !strings.Contains(b, essentials) {
 		t.Fatalf("Essentials picked: %s", b)
 	}
 }

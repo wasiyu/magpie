@@ -9,6 +9,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/yetone/magpie/internal/product"
 )
 
 func home(t *testing.T) {
@@ -57,6 +59,21 @@ func TestCompose(t *testing.T) {
 				t.Errorf("%q: %s off", f.Preset, c.ID)
 			}
 		}
+	}
+}
+
+// Jellytool's window leaves the Usage page out of a new install, and the
+// user's own row in Plugins › Built-in puts it back; magpie keeps it on.
+func TestUsageDefaultFollowsProduct(t *testing.T) {
+	ms := []Manifest{{ID: "usage", Essential: true}}
+	for _, f := range []File{{}, {Preset: PresetAll}, {Preset: PresetEssentials}} {
+		if c := byID(Compose(ms, f))["usage"]; c.Enabled == product.Jellytool {
+			t.Errorf("%q: usage on = %v, want %v", f.Preset, c.Enabled, !product.Jellytool)
+		}
+	}
+	yes := true
+	if c := Compose(ms, File{Plugins: []Row{{ID: "usage", Enabled: &yes}}})[0]; !c.Enabled || c.Source != FromUser {
+		t.Fatalf("usage turned on: %+v", c)
 	}
 }
 

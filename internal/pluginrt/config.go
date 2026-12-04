@@ -19,6 +19,7 @@ import (
 	"github.com/yetone/magpie/internal/beat"
 	"github.com/yetone/magpie/internal/filelock"
 	"github.com/yetone/magpie/internal/filememo"
+	"github.com/yetone/magpie/internal/product"
 )
 
 // plugins.yml says which built-in plugins are on, and each one's config:
@@ -133,6 +134,12 @@ func Compose(ms []Manifest, f File) []Composed {
 		c := Composed{ID: m.ID, Enabled: true, Source: FromDefault, Config: map[string]any{}, Sources: map[string]Source{}}
 		for k, v := range m.Defaults {
 			c.Config[k], c.Sources[k] = v, FromDefault
+		}
+		// Jellytool's window leaves the Usage page out until the user asks
+		// for it in Plugins › Built-in; the gateway still counts what it
+		// passes on, and the tray panel keeps its Usage tab.
+		if product.Jellytool && m.ID == "usage" {
+			c.Enabled, c.Source = false, FromDefault
 		}
 		if f.Preset == PresetEssentials && !m.Essential {
 			c.Enabled, c.Source = false, FromPreset
