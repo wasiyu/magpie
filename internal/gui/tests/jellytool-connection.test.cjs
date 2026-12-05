@@ -183,6 +183,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     };
     await page.route("**/*", w.serve);
     await page.goto("http://jellytool.fixture/?view=quickstart");
+    // Steps are judged once the first reads are in, not on the page's first draw.
+    await page.waitForFunction(() => document.querySelector("#quickstart")?.getAttribute("aria-busy") === "false");
     assert.equal(await stepDone(page, "source"), true);
     assert.equal(await stepDone(page, "models"), true);
     assert.equal(await stepDone(page, "agent"), true);
