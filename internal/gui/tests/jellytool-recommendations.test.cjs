@@ -22,7 +22,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.goto(url + "/?view=quickstart");
       await page.locator('#quickstart [data-step="models"] .guide-go').click();
       const picker = page.locator("#quickstart .qs-model-picker");
-      assert.equal(await picker.locator(".jelly-rec-group").count(), 3);
+      // The fixture's vendor models are in no recommendation group, so no
+      // tier is shown and the directory is the way on.
+      await picker.locator(".jelly-rec-empty").waitFor();
+      assert.equal(await picker.locator(".jelly-rec-group").count(), 0);
       await picker.locator(".jelly-choose-all").click();
       const editor = page.locator("#modal .editor");
       await editor.locator(".models").waitFor();

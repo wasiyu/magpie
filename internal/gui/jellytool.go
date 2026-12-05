@@ -1,7 +1,6 @@
 package gui
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -10,9 +9,7 @@ import (
 	"html"
 	"io"
 	"net/http"
-	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/yetone/magpie/internal/gateway"
@@ -21,160 +18,6 @@ import (
 	"github.com/yetone/magpie/internal/product"
 	"github.com/yetone/magpie/internal/provider"
 )
-
-type jellytoolPrice struct {
-	Input  float64 `json:"input"`
-	Output float64 `json:"output"`
-}
-
-// jellytoolPrices caches the per-model prices Jellytoken's site shows. The
-// models page answers with what is kept and has it read again in the
-// background once it is older than jellytoolPriceFresh, one read at a time;
-// only the first ask waits for it, and for jellytoolPriceFirstWait at most.
-// A read is the app's own, not the page request's: a page closed half way
-// leaves no half-read prices kept as fresh.
-var jellytoolPrices = struct {
-	sync.Mutex
-	at      time.Time
-	data    map[string]jellytoolPrice
-	reading chan struct{} // closed when the read in flight ends; nil when none is
-}{data: map[string]jellytoolPrice{}}
-
-var (
-	jellytoolPriceURL       = "https://www.jellytoken.com/api/console/getModelDetail"
-	jellytoolPriceFresh     = 10 * time.Minute
-	jellytoolPriceFirstWait = 3 * time.Second
-	jellytoolPriceClient    = &http.Client{Timeout: 10 * time.Second} // the app's transport, its proxy included
-)
-
-func jellytoolPriceCandidates(ps []plugin.Provider) []string {
-	seen := map[string]bool{}
-	var out []string
-	for _, p := range ps {
-		for _, m := range p.Models {
-			if seen[m.ID] || len(m.Outputs) > 0 && !containsString(m.Outputs, "text") {
-				continue
-			}
-			id := strings.ToLower(m.ID)
-			if strings.HasPrefix(id, "claude-") || !(strings.HasPrefix(id, "gpt-") || strings.HasPrefix(id, "minimax-") || strings.HasPrefix(id, "kimi-") || strings.HasPrefix(id, "qwen") || strings.HasPrefix(id, "deepseek-") || strings.HasPrefix(id, "glm-") || strings.HasPrefix(id, "doubao-") || strings.HasPrefix(id, "gemini-")) {
-				continue
-			}
-			seen[m.ID] = true
-			out = append(out, m.ID)
-		}
-	}
-	return out
-}
-
-func containsString(xs []string, want string) bool {
-	for _, x := range xs {
-		if strings.EqualFold(x, want) {
-			return true
-		}
-	}
-	return false
-}
-
-func jellytoolPriceData(ctx context.Context, ids []string) map[string]jellytoolPrice {
-	jellytoolPrices.Lock()
-	first := jellytoolPrices.at.IsZero()
-	reading := jellytoolPrices.reading
-	if reading == nil && time.Since(jellytoolPrices.at) >= jellytoolPriceFresh && len(ids) > 0 {
-		reading = make(chan struct{})
-		jellytoolPrices.reading = reading
-		go jellytoolReadPrices(slices.Clone(ids), reading)
-	}
-	jellytoolPrices.Unlock()
-	if first && reading != nil {
-		select {
-		case <-reading:
-		case <-ctx.Done():
-		case <-time.After(jellytoolPriceFirstWait):
-		}
-	}
-	jellytoolPrices.Lock()
-	defer jellytoolPrices.Unlock()
-	return mapsClone(jellytoolPrices.data)
-}
-
-// jellytoolReadPrices reads ids' prices, six at a time, and keeps those it
-// got; a model it couldn't read keeps the price read before.
-func jellytoolReadPrices(ids []string, done chan struct{}) {
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-	defer cancel()
-	type priceRow struct {
-		Usage string  `json:"usageField"`
-		Unit  string  `json:"priceUnit"`
-		Price float64 `json:"discountUnitPrice"`
-	}
-	var wg sync.WaitGroup
-	var mu sync.Mutex
-	got := map[string]jellytoolPrice{}
-	sem := make(chan struct{}, 6)
-	for _, id := range ids {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			sem <- struct{}{}
-			defer func() { <-sem }()
-			body, _ := json.Marshal(map[string]string{"modelCode": id})
-			req, err := http.NewRequestWithContext(ctx, http.MethodPost, jellytoolPriceURL, bytes.NewReader(body))
-			if err != nil {
-				return
-			}
-			req.Header.Set("Content-Type", "application/json")
-			req.Header.Set("X-Page-Pathname", "/models")
-			res, err := jellytoolPriceClient.Do(req)
-			if err != nil {
-				return
-			}
-			defer res.Body.Close()
-			var payload struct {
-				Success bool `json:"success"`
-				Data    struct {
-					Prices []priceRow `json:"prices"`
-				} `json:"data"`
-			}
-			if res.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(res.Body, 256<<10)).Decode(&payload) != nil || !payload.Success {
-				return
-			}
-			var p jellytoolPrice
-			for _, row := range payload.Data.Prices {
-				if row.Unit != "PER_1K_TOKENS" {
-					continue
-				}
-				switch strings.ToLower(row.Usage) {
-				case "inputtokens":
-					p.Input = row.Price * 1000
-				case "outputtokens":
-					p.Output = row.Price * 1000
-				}
-			}
-			if p.Input > 0 || p.Output > 0 {
-				mu.Lock()
-				got[id] = p
-				mu.Unlock()
-			}
-		}()
-	}
-	wg.Wait()
-	jellytoolPrices.Lock()
-	for id, p := range got {
-		jellytoolPrices.data[id] = p
-	}
-	jellytoolPrices.at = time.Now()
-	jellytoolPrices.reading = nil
-	jellytoolPrices.Unlock()
-	close(done)
-}
-
-func mapsClone(in map[string]jellytoolPrice) map[string]jellytoolPrice {
-	out := make(map[string]jellytoolPrice, len(in))
-	for k, v := range in {
-		out[k] = v
-	}
-	return out
-}
 
 // jellytoolHandler retains the existing supplier editor and Agent API. Every
 // request is admitted before the general mux, including assets and POST bodies.
@@ -225,6 +68,9 @@ func jellytoolHandler(w Windows, gw *gateway.Server) http.Handler {
 			return
 		}
 		if r.Method == http.MethodGet && p == "/jellytool-model-config.js" {
+			// The page uses the copy kept now; a stale one is fetched again
+			// for the next load, never waited on here.
+			jellytoolModelConfigKick()
 			cfg, err := readJellytoolModelConfig()
 			rw.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 			rw.Header().Set("Cache-Control", "no-store")
@@ -243,23 +89,15 @@ func jellytoolHandler(w Windows, gw *gateway.Server) http.Handler {
 				fail(rw, err)
 				return
 			}
+			// The page reads only which text models the key's catalog lists.
 			models := []map[string]any{}
 			catalogError := false
-			cached := plugin.Cached()
-			prices := jellytoolPriceData(r.Context(), jellytoolPriceCandidates(cached))
-			for _, pp := range cached {
+			for _, pp := range plugin.Cached() {
 				if pp.ID == "jellytoken" && pp.SignedIn {
 					catalogError = pp.FellBack || pp.ListError != ""
 					if !catalogError {
 						for _, m := range pp.Models {
-							item := map[string]any{"id": m.ID, "outputs": m.Outputs, "free": m.Free, "rate": m.Rate, "released": m.Released}
-							if price, ok := prices[m.ID]; ok {
-								item["cost"] = price
-							}
-							if m.Cost != nil {
-								item["cost"] = map[string]any{"input": m.Cost.Input, "output": m.Cost.Output, "cacheRead": m.Cost.Cache.Read, "cacheWrite": m.Cost.Cache.Write}
-							}
-							models = append(models, item)
+							models = append(models, map[string]any{"id": m.ID, "outputs": m.Outputs})
 						}
 					}
 				}

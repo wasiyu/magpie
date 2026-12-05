@@ -32,6 +32,11 @@ type JellytokenSite struct {
 	// the plugin keeps it there. Staging keys are; production keys reach
 	// every protocol and endpoint a key entered by hand does.
 	Pinned bool
+	// ModelConfig is the published model recommendation table (version 3
+	// JSON) Get started's model step reads, so the table changes without a
+	// release. Staging reads its own copy (model-recommendations-pre.json),
+	// so a table can be tried there first.
+	ModelConfig string
 }
 
 // A Jellytool build checks its environment as it starts, not at its first
@@ -42,11 +47,15 @@ func init() {
 	}
 }
 
+// jellytoolRelease is the public OSS folder Jellytool's update feed and
+// installers are published in.
+const jellytoolRelease = "https://yj-airt-prod.oss-cn-shanghai.aliyuncs.com/jellytool"
+
 var jellytokenSites = map[string]JellytokenSite{
 	// jellytoken.com answers 301 to www and drops the path, so the page, and
 	// the Origin its form posts with, is always www.
-	"production": {Env: "production", Login: "https://www.jellytoken.com", API: JellytokenAPI},
-	"staging":    {Env: "staging", Login: "https://jelly-pre.gamenow.club", API: "https://pre-aiservice.gamenow.club/v1", Pinned: true},
+	"production": {Env: "production", Login: "https://www.jellytoken.com", API: JellytokenAPI, ModelConfig: jellytoolRelease + "/model-recommendations.json"},
+	"staging":    {Env: "staging", Login: "https://jelly-pre.gamenow.club", API: "https://pre-aiservice.gamenow.club/v1", Pinned: true, ModelConfig: jellytoolRelease + "/model-recommendations-pre.json"},
 }
 
 // Jellytoken is this build's site. It panics on a JellytokenEnv it doesn't

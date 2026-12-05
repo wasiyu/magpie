@@ -203,126 +203,21 @@
     return connection?.methodChanged === true;
   };
 
-  // Recommendations follow the product tiers; GPT roles are fixed product picks.
-  const newer = (a, b) => {
-    const av = a.version, bv = b.version;
-    for (let i = 0; i < Math.max(av.length, bv.length); i++) if ((av[i] || 0) !== (bv[i] || 0)) return (av[i] || 0) > (bv[i] || 0) ? a : b;
-    if ((a.date || 0) !== (b.date || 0)) return (a.date || 0) > (b.date || 0) ? a : b;
-    return a.id.localeCompare(b.id) <= 0 ? a : b;
-  };
-  const newest = (items, key) => {
-    const out = new Map();
-    for (const item of items) {
-      const k = key(item);
-      if (!k) continue;
-      const old = out.get(k);
-      out.set(k, old ? newer(old, item) : item);
+  // Recommendations follow the published table (model-recommendations.json,
+  // version 3, fetched by jellytool_model_config.go): groups in priority
+  // order, each tier a list of candidate IDs. A group shows the first
+  // candidate the given catalog lists, so a tier holds only models the key
+  // can use, and nothing when it can use none. Each tier's first card carries
+  // the Recommended mark.
+  const recommendationTiers = (models, config = window.jellytoolModelConfig) => {
+    const result = { complex: [], daily: [], simple: [] };
+    if (window.jellytoolModelConfigError || !Array.isArray(config?.groups)) return result;
+    const listed = new Map(models.filter((m) => (m.outputs || ["text"]).includes("text")).map((m) => [m.id, m]));
+    for (const group of config.groups) for (const tier of Object.keys(result)) {
+      const id = (group[tier] || []).find((candidate) => listed.has(candidate));
+      if (id) result[tier].push({ ...listed.get(id), id, group: group.id });
     }
-    return [...out.values()];
-  };
-  const recommendationTiers = (models, priceByID = new Map(), config = window.jellytoolModelConfig) => {
-    if (window.jellytoolModelConfigError) return { complex: [], daily: [], simple: [] };
-    const text = models.filter((m) => (m.outputs || ["text"]).includes("text") && !/^claude[-_]/i.test(m.id) && !/(?:mock|test|example)/i.test(m.id));
-    const catalog = (pattern) => newest(text.flatMap((m) => {
-      const match = m.id.match(pattern);
-      return match ? [{ ...m, version: (match[1] || "0").split(/[.-]/).map(Number), role: (match[2] || "base").toLowerCase() + (match[3] ? "-highspeed" : "") }] : [];
-    }), (m) => m.role);
-    const sameVersion = (a, b) => a.version.every((v, i) => v === (b.version[i] || 0)) && b.version.every((v, i) => v === (a.version[i] || 0));
-    const latest = (items) => items.length ? items.filter((m) => sameVersion(m, items.reduce(newer))) : [];
-    const complex = [], daily = [], simple = [];
-    const addFlash = (models, middle) => (middle.length ? simple : daily).push(...latest(models));
-
-    const gpt = catalog(/^gpt-(\d+(?:\.\d+)*)-(astra|sol|terra|luna)$/i);
-    complex.push(...gpt.filter((m) => m.role === "astra"));
-    daily.push(...gpt.filter((m) => m.role === "sol"));
-    simple.push(...gpt.filter((m) => ["terra", "luna"].includes(m.role)));
-
-    const glm = catalog(/^glm-(\d+(?:\.\d+)*)(?:-(prime|air|flash|flashx))?$/i);
-    const glmMiddle = glm.filter((m) => m.role === "air");
-    complex.push(...latest(glm.filter((m) => ["base", "prime"].includes(m.role))));
-    daily.push(...glmMiddle); addFlash(glm.filter((m) => ["flash", "flashx"].includes(m.role)), glmMiddle);
-
-    const qwen = catalog(/^qwen-?(\d+(?:\.\d+)*)?-(max|plus|flash)(?:-(?:latest|\d{4,8}(?:-\d{2}){0,2}))?$/i);
-    const qwenMiddle = qwen.filter((m) => m.role === "plus");
-    complex.push(...qwen.filter((m) => m.role === "max"));
-    daily.push(...qwenMiddle); addFlash(qwen.filter((m) => m.role === "flash"), qwenMiddle);
-
-    const seed = catalog(/^doubao-seed-(\d+(?:[.-]\d+)*)-(pro|turbo|lite|mini)$/i);
-    complex.push(...latest(seed.filter((m) => ["pro", "turbo"].includes(m.role))));
-    daily.push(...seed.filter((m) => m.role === "lite"));
-    simple.push(...seed.filter((m) => m.role === "mini"));
-
-    const kimi = catalog(/^kimi-k(\d+(?:\.\d+)*)(?:-(pro|lite|mini|flash))?(-highspeed)?$/i);
-    const kimiMiddle = kimi.filter((m) => m.role === "lite");
-    complex.push(...latest(kimi.filter((m) => ["base", "pro", "pro-highspeed", "base-highspeed"].includes(m.role))));
-    daily.push(...kimiMiddle); simple.push(...kimi.filter((m) => m.role === "mini"));
-    addFlash(kimi.filter((m) => m.role === "flash"), kimiMiddle);
-
-    // MiniMax remains selectable in the full directory, outside recommendations.
-    const deepseek = newest(text.flatMap((m) => {
-      const match = m.id.match(/^deepseek-v(\d+(?:\.\d+)*)-(pro|flash)(?:-(\d{4}))?$/i);
-      return match ? [{ ...m, version: match[1].split(".").map(Number), role: match[2].toLowerCase(), date: Number(match[3] || 0) }] : [];
-    }), (m) => m.role);
-    complex.push(...deepseek.filter((m) => m.role === "pro"));
-    daily.push(...deepseek.filter((m) => m.role === "flash"));
-    const scores = [...priceByID.values()].map((m) => m?.cost ? (m.cost.input || 0) * .25 + (m.cost.output || 0) * .75 : null).filter((x) => x != null && x > 0).sort((a, b) => a - b);
-    const median = scores.length ? scores[Math.floor(scores.length / 2)] : 0;
-    const by = (id) => {
-      const m = priceByID.get(id);
-      if (!m) return "";
-      if (m.free || m.rate === 0) return "low";
-      const score = m.cost ? (m.cost.input || 0) * .25 + (m.cost.output || 0) * .75 : 0;
-      return score && median ? score <= median * .5 ? "low" : score >= median * 2 ? "high" : "standard" : "";
-    };
-    // A role's variants share one product series. Keep one card per series in
-    // each tier; prefer the base spelling over speed variants, then use the
-    // stable ID order when two otherwise equivalent variants remain.
-    const modelSeries = (m) => {
-      const id = m.id.toLowerCase(), role = m.role && m.role !== "base" ? m.role : "";
-      if (!role) return id;
-      const escaped = role.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      return id.replace(new RegExp(`-${escaped}(?:-\\d{4,8}(?:-\\d{2}){0,2})?$`), "");
-    };
-    const variantRank = (m) => {
-      const id = m.id.toLowerCase();
-      return (/-highspeed$/.test(id) ? 1 : 0) + (/-flashx$/.test(id) ? 1 : 0);
-    };
-    const representative = (a, b) => {
-      const ar = variantRank(a), br = variantRank(b);
-      return ar !== br ? (ar < br ? a : b) : (a.id <= b.id ? a : b);
-    };
-    const used = new Set();
-    const take = (list, tier) => {
-      const onePerSeries = new Map();
-      for (const model of list) {
-        const key = /^gpt-/i.test(model.id) ? model.role : modelSeries(model), old = onePerSeries.get(key);
-        onePerSeries.set(key, old ? representative(old, model) : model);
-      }
-      const enriched = [...onePerSeries.values()].map((m) => ({ ...m, priceTier: by(m.id) }));
-      enriched.sort((a, b) => {
-        const rank = (m) => m.priceTier === tier ? 0 : m.priceTier ? 2 : 1;
-        return rank(a) - rank(b);
-      });
-      return enriched.filter((m) => !used.has(m.id) && (used.add(m.id), true));
-    };
-    const result = { complex: take(complex, "high"), daily: take(daily, "standard"), simple: take(simple, "low") };
-    // A configured tier replaces that tier's computed result, retaining order.
-    // Configuration controls presentation; the API catalog still controls access.
-    // A pick with `latest` (a GPT role) shows the newest gpt-*-<role> this key
-    // lists; its `id` is only the card shown when the key lists none.
-    const configured = new Set();
-    for (const tier of ["complex", "daily", "simple"]) {
-      if (!config?.tiers || !Object.hasOwn(config.tiers, tier)) continue;
-      result[tier] = config.tiers[tier].flatMap((pick) => {
-        const id = (pick.latest && gpt.find((m) => m.role === String(pick.latest).toLowerCase())?.id) || pick.id;
-        const listed = text.find((m) => m.id === id);
-        configured.add(pick.id).add(id);
-        return listed || pick.alwaysShow ? [{ ...listed, ...pick, id, priceTier: by(id) }] : [];
-      });
-    }
-    for (const tier of ["complex", "daily", "simple"]) {
-      if (!Object.hasOwn(config?.tiers || {}, tier)) result[tier] = result[tier].filter((m) => !configured.has(m.id));
-    }
+    for (const list of Object.values(result)) if (list.length) list[0] = { ...list[0], recommended: true };
     return result;
   };
   const modelLabel = (m) => m.name && m.name !== m.id ? m.name : m.id;
@@ -345,6 +240,14 @@
     "gpt-6.1-sol": "A balanced workhorse for writing, coding, debugging and multi-step collaboration.",
     "gpt-6.1-terra": "A practical low-cost model for quick questions, rewriting and routine document tasks.",
     "gpt-6-luna": "A fast, lightweight model for quick questions, summaries and simple text transformations.",
+
+    "glm-5.4": "Zhipu's flagship with visual understanding, extending coding to video, games, 3D modeling and mechanical design through tool calls.",
+    "kimi-k3": "Kimi's flagship with native vision and a million-token context, for long-horizon coding, knowledge work and reasoning.",
+    "kimi-k2.7-code": "Tuned for code: generation, completion, debugging complex bugs and repository-wide refactoring.",
+    "qwen4-max": "Qwen's flagship multimodal model with deep thinking, for coding, office work, front-end design and complex agent tasks.",
+    "doubao-seed-2.1-lite": "An omni-modal model that understands text, images and audio together, with a million-token context.",
+    "minimax-m4": "MiniMax's new natively multimodal model, with a million-token context.",
+    "gpt-6-sol": "A balanced workhorse for writing, coding, debugging and multi-step collaboration.",
 
     "minimax-m2.7": "For agent, coding and office workflows, with long context for iterative development, complex documents and multi-step collaboration.",
     "minimax-m2.7-highspeed": "A low-latency M2.7 variant using the same model weights, for agent, coding and office workflows that benefit from faster generation.",
@@ -392,9 +295,10 @@
       const listed = data.models.filter((m) => (m.outputs || ["text"]).includes("text"));
       accessIDs = new Set(listed.map((m) => m.id));
       const before = shownIDs(rec);
-      rec = recommendationTiers(listed, new Map(data.models.map((m) => [m.id, m])));
-      // The key's catalog can name another newest version (a `latest` pick)
-      // than the supplier editor's list did: draw the cards it chose.
+      rec = recommendationTiers(listed);
+      // The key's catalog can list other models than the supplier editor's
+      // list did (that one keeps saved IDs the vendor no longer lists), so
+      // a candidate further down a group can take a card: draw what it chose.
       if (shownIDs(rec) !== before) redraw(); else refreshBulk();
       return true;
     }).catch(() => false);
@@ -446,32 +350,33 @@
         content.append(choices);
         if (!owner.chosen.length) content.append(el("p", "hint jelly-rec-empty", t("No models selected yet.")));
       } else {
+        // A tier the key has no recommended model for is left out; with none
+        // at all, the full directory is the way on.
+        if (!["complex", "daily", "simple"].some((key) => rec[key].length)) content.append(el("p", "hint jelly-rec-empty", t("No reviewed recommendations match this key's text models. Choose from All models.")));
         for (const key of ["complex", "daily", "simple"]) {
+          if (!rec[key].length) continue;
           const group = el("section", "jelly-rec-group"), head = el("div", "jelly-rec-head"), choices = el("div", "jelly-rec-options");
           const title = el("h4", "", t(names[key])); title.id = "jelly-rec-" + key;
           group.dataset.kind = key; group.setAttribute("aria-labelledby", title.id);
           const heading = el("div", "jelly-rec-heading"), symbol = el("span", "jelly-category-symbol ic");
           symbol.append(maskSpan("icons/jellytool-ui/" + { complex: "brain", daily: "code", simple: "lightning" }[key] + ".svg"));
           symbol.setAttribute("aria-hidden", "true"); heading.append(symbol, title); head.append(heading);
-          if (rec[key].length) {
-            const shown = rec[key], ids = new Set(shown.map((m) => m.id));
-            const clears = () => shown.some((m) => owner.chosen.includes(m.id)) && shown.every((m) => owner.chosen.includes(m.id) || accessIDs !== null && !available(m));
-            const button = el("button", "text action jelly-rec-select"); button.type = "button";
-            button.dataset.category = key;
-            const paint = () => { button.textContent = t(clears() ? "Clear" : "Select available models"); };
-            bulkUpdates.push(paint); paint();
-            button.onclick = async () => {
-              const clear = clears();
-              if (!clear && !await checkAccess()) return;
-              const permitted = shown.filter(available);
-              owner.chosen = clear ? owner.chosen.filter((id) => !ids.has(id)) : [...new Set([...owner.chosen, ...permitted.map((m) => m.id)])];
-              if (!clear && permitted.length < shown.length) needsAccess();
-              draw();
-            };
-            head.append(button);
-          }
+          const shown = rec[key], ids = new Set(shown.map((m) => m.id));
+          const clears = () => shown.some((m) => owner.chosen.includes(m.id)) && shown.every((m) => owner.chosen.includes(m.id) || accessIDs !== null && !available(m));
+          const button = el("button", "text action jelly-rec-select"); button.type = "button";
+          button.dataset.category = key;
+          const paint = () => { button.textContent = t(clears() ? "Clear" : "Select available models"); };
+          bulkUpdates.push(paint); paint();
+          button.onclick = async () => {
+            const clear = clears();
+            if (!clear && !await checkAccess()) return;
+            const permitted = shown.filter(available);
+            owner.chosen = clear ? owner.chosen.filter((id) => !ids.has(id)) : [...new Set([...owner.chosen, ...permitted.map((m) => m.id)])];
+            if (!clear && permitted.length < shown.length) needsAccess();
+            draw();
+          };
+          head.append(button);
           group.append(head, el("p", "hint", t(desc[key])));
-          if (!rec[key].length) group.append(el("span", "hint jelly-rec-empty", t("No reviewed recommendations match this key's text models. Choose from All models.")));
           for (const m of rec[key]) choices.append(card(m, key));
           group.append(choices); content.append(group);
         }
@@ -494,8 +399,8 @@
     }
     toolbar.append(tabs, count);
     box.append(el("p", "jelly-model-intro hint", t("Choose recommended models for your tasks, or browse the full directory for more options.")), toolbar, content); draw(); redraw = draw;
-    // Metadata must not detach a card between pointerdown and click. Keep
-    // visible cards stable; the next user action draws the updated ordering.
+    // The catalog read must not detach a card between pointerdown and click:
+    // it redraws only when it changes which cards are shown.
     return box;
   };
   let guideModels = null, guideModelsOpen = false;

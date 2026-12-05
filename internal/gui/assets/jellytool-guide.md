@@ -159,20 +159,16 @@
 开发包尚未正式签名或公证。其他 Agent、真实模型工具兼容性和各平台运行情况仍需人工验收。
 反馈请附系统、WorkBuddy 版本、完整模型 ID 和错误原文，隐去 Key。
 
-## 修改模型推荐配置
+## 模型推荐
 
-配置位于 Jellytool 数据目录的 `model-recommendations.json`，通常为
-`~/.config/jellytool/model-recommendations.json`。首次启动会创建文件。安装新版时，旧版 `version: 1` 配置会换成新版推荐配置，原文件另存为
-`model-recommendations.json.v1.bak`；`version: 2` 配置会保留。
-修改后刷新页面或重启 Jellytool 生效。JSON 写错时，推荐区域会报错，原文件会保留。
+「快速上手」第二步只推荐你的 Key 能用的模型：按 GPT、DeepSeek、GLM、Kimi、Qwen、豆包、
+MiniMax 的顺序，每组在复杂、日常、简单三档里各推荐一个当前 Key 有的模型，没有就不显示。
+每档第一张卡标「★ 推荐」。其他模型可以在「浏览更多模型」里选。
 
-- `tiers.complex`：解决复杂问题；`tiers.daily`：日常工作与编码；`tiers.simple`：简单任务。
-- 每个数组按显示顺序列出模型。`id` 必须与接口中的完整型号一致。
-- `recommended: true` 显示“★ 推荐”；`alwaysShow: true` 在没有权限时仍展示卡片，点击时提示开通权限。
-- `latest: "astra"`（或 `sol`、`terra`、`luna`）让该条目跟随目录里该 GPT 型号的最高版本，
-  `id` 只在目录里一个都没有时显示；去掉 `latest` 则固定为 `id` 这一个版本。
-- 可加 `name` 自定义显示名；移动条目到另一个档位可调整分档，删除条目可取消推荐。
-- 将某档设为 `[]` 可隐藏该档模型；删除该档位字段则恢复自动计算。配置不改变接口权限和已保存选集。
+推荐表由 Jellytool 在线获取，会随时更新。要在本机试一份自己的推荐表，把它写到数据目录的
+`model-recommendations.json`（通常为 `~/.config/jellytool/model-recommendations.json`），刷新页面生效；
+这个文件优先于在线的推荐表，用完删掉即可。格式见安装包旁的「模型推荐配置说明.md」。
+升级时，旧版自动生成的推荐配置会改名为 `model-recommendations.json.v1.bak` 或 `.v2.bak`。
 
 ## 检查 Jellytool 更新
 

@@ -1857,9 +1857,9 @@ only for a selection session originating in Get started; a direct supplier visit
 keeps its usual editor. Back to recommendations carries all unsaved picks back,
 including the current tab. Reopening the directory uses that same selection.
 Save selection commits the complete set once and waits for authoritative provider
-and state reads before closing, so a quick reopening uses the saved picks. Late
-price metadata updates do not replace an active card; the next user action uses
-the updated ordering. Save returns to Get started once the saved state has
+and state reads before closing, so a quick reopening uses the saved picks. A late
+catalog read redraws the cards only when it changes which ones are shown;
+otherwise it updates the bulk labels and never replaces an active card. Save returns to Get started once the saved state has
 been read, from the recommendations and from the directory alike. With models
 saved and no Agent connected yet, it moves on to step 3 (see "Moving on to the
 next step" below); otherwise it locates the collapsed model step near the top
@@ -1873,50 +1873,54 @@ choices, using the existing discard confirmation when the directory is dirty.
 supplier saves continue to stay on Providers. Navigation alone never saves or
 edits an Agent.
 
-`GET /api/jellytool/models` supplies the current authorized catalog and price
-metadata. GPT-6 Astra/Luna and GPT-6.1 Sol/Terra are the default fixed recommendations: Astra
-uses complex problems, Sol everyday work and coding, and both Terra and Luna
-simple tasks. Each carries a Recommended badge even when the current key has
-no access. Key access is determined only by exact IDs in the private plugin's
-`GET /api/jellytool/models` catalog response. The supplier editor's model array
-is not an access source: it also includes saved IDs absent from the vendor list.
-Selection waits for the catalog read. A failed read or `catalogError` leaves
-access unknown and asks the user to refresh, rather than saying it is denied.
-Clicking an unavailable card shows a toast asking the user to enable model
-access in Jellytoken. Bulk selection skips unavailable IDs with the same toast;
-its labels are always Select available models and Clear, so partial access
-never claims every displayed card is selected.
-Displaying a recommendation grants no access, and saving still validates the
-complete selection against the authorized catalog. Recommendation badges use
-an opaque accent background, contrasting text and a star.
+`GET /api/jellytool/models` supplies the current authorized catalog. Key
+access is determined only by exact IDs in that response; the supplier editor's
+model array is not an access source, since it also keeps saved IDs absent from
+the vendor list. Recommendations show only models the key can use: before the
+catalog is read they are drawn from the supplier list, and once it is read
+they are drawn again from the catalog, so a card for a model the key lost goes
+away. Selection waits for the catalog read. A failed read or `catalogError`
+leaves access unknown and asks the user to refresh, rather than saying it is
+denied. Bulk selection skips unavailable IDs; its labels are always Select
+available models and Clear. Displaying a recommendation grants no access, and
+saving still validates the complete selection against the authorized catalog.
 
-The [configuration reader](../../internal/gui/jellytool_model_config.go) uses default results stored in [`jellytool-models.json`](../../internal/gui/assets/jellytool-models.json).
-On first startup, Jellytool copies them atomically to `model-recommendations.json`
-in `appdir.Config()`. A readable `version: 1` file from an older release is
-saved as `model-recommendations.json.v1.bak` and replaced by the shipped
-defaults; any other existing file, a malformed one included, is never replaced.
-`GET /jellytool-model-config.js` validates and serves that file without caching,
-before `jellytool.js`. Reloading the page reads edits. Invalid JSON, unknown
-fields/tiers and duplicate model IDs produce a visible configuration error,
-without falling back over the user's changes. This file controls display alone.
+What is recommended comes from a version 3 table
+([`model-recommendations.json`](../../internal/gui/assets/model-recommendations.json)
+is the copy built in): `groups` in priority order (GPT, DeepSeek, GLM, Kimi,
+Qwen, Doubao Seed, MiniMax), each with `complex`, `daily` and `simple` lists of
+candidate model IDs. For each tier the page walks the groups in order and
+shows a group's first candidate the catalog lists, so a group gives at most
+one card per tier and none when the key has none of its candidates (a key
+without GPT gets no GPT card). A tier with no card is left out; with none at
+all the picker says to choose from All models. The first card of each tier
+carries the Recommended badge (an opaque accent background, contrasting text
+and a star). Groups not in the table (Claude, Gemini, Hunyuan) are never
+recommended and stay in the full directory. An ID may appear once in the whole
+table; candidates are matched exactly.
 
-Each configured `tiers.complex` / `daily` / `simple` array replaces that tier's
-calculated result in the given order. Entries accept exact `id`, optional `name`,
-`recommended`, `alwaysShow` and `latest`. `latest` (`astra`, `sol`, `terra` or
-`luna`, once each) shows the newest `gpt-<version>-<role>` the key's catalog
-lists, compared numerically per segment; its `id` must be a GPT model of that
-role and is the card shown when the catalog lists none. The shipped GPT entries
-all carry `latest`. `alwaysShow` displays a card without catalog
-access; selecting it still needs access. An empty array hides that tier's cards;
-omitting the tier restores automatic calculation. Configured IDs are removed
-from automatically calculated tiers, allowing a model to be moved without
-appearing twice. Automatic matching covers GPT, GLM, Qwen, Doubao Seed, Kimi and
-DeepSeek, retains both GPT simple roles, and excludes MiniMax. The shipped file
-contains the current calculated baseline, GPT's fallback IDs and
-DeepSeek V4 Pro `-0813` / V4.1 Flash `-1017`. Automatic DeepSeek matching compares
-numeric model versions first, then prefers a dated `-MMDD` variant over an
-undated one and the latest date within that version. Explicit configured IDs
-remain pinned, including older dates.
+The table is published, so it changes without a release
+([reader](../../internal/gui/jellytool_model_config.go)). Each environment has
+its URL in `product.JellytokenSite.ModelConfig`: production
+`https://yj-airt-prod.oss-cn-shanghai.aliyuncs.com/jellytool/model-recommendations.json`,
+staging `…/jellytool/model-recommendations-pre.json`. Jellytool fetches it
+20 seconds or less after start (a random delay, so clients started together
+don't ask at once) and, when the kept copy is older than the table's
+`refreshMinutes` (default 360), whenever the page loads
+`/jellytool-model-config.js`, without waiting for it. A fetch sends the kept
+ETag, so an unchanged table answers 304; after a failure the next try waits
+10 minutes. A fetched table is kept as `model-recommendations.cache.json` in
+`appdir.Config()` only if it passes the same validation as every source (one
+JSON object, version 3, no unknown fields, lower-case unique group IDs,
+unique model IDs, `refreshMinutes` 10–10080, 256 KB at most); a bad upload,
+an error status or no network leaves every client on its last good copy.
+`GET /jellytool-model-config.js` serves, without caching, the first of: the
+user's own `model-recommendations.json` (an error in it is shown on the page,
+never replaced), the kept copy, the built-in table. Releases before version 3
+seeded `model-recommendations.json` themselves; on start a readable version 1
+or 2 file there is moved to `model-recommendations.json.v<N>.bak`, since its
+fields no longer exist and it would otherwise pin the page to an old table.
+Jellytool never writes that file itself. The table controls display alone.
 Updates neither change saved selections nor edit Agents. User editing details:
 [recommendation configuration](../plans/jellytool-model-recommendations.md).
 See [P2 behavior and verification](../plans/jellytool-plugin-p2.md).
@@ -2189,10 +2193,11 @@ Once connected, key replacement and endpoint editing share one Connection
 settings action; the website key link remains available. The connection
 editor defaults to Responses for new connections and Restore default, while
 preserving an explicitly saved protocol. See the [plugin connection contract](provider-plugins.md#jellytools-offline-plugin-contract-p0).
-The model-selection step expands its three recommendation categories in place: complex problems,
-everyday work and coding, and simple tasks. The expanded picker reuses
+The model-selection step expands its recommendation categories in place: complex problems,
+everyday work and coding, and simple tasks, each shown only when the key can use
+one of its models. The expanded picker reuses
 `jellyModelPanel` with its own local draft, preserving saved choices. All three
-categories remain expanded in the page; individual and category selection only
+shown categories remain expanded in the page; individual and category selection only
 change that draft. Choose from All models transfers it to the supplier directory. Cancel drops it; Save calls
 the existing supplier Save endpoint with only model choices, then rereads setup
 progress. A failed Save retains the draft for retry, and background setup reads

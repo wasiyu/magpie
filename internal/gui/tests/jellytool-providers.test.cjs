@@ -5,7 +5,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
-const defaultModelConfig = require("../assets/jellytool-models.json");
+const defaultModelConfig = require("../assets/model-recommendations.json");
 const { chromium, webkit } = require("playwright");
 
 const assets = path.resolve(process.env.JELLYTOOL_PROVIDER_ASSETS || path.join(__dirname, "../assets"));

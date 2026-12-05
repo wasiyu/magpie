@@ -1,0 +1,51 @@
+{
+  "version": 3,
+  "refreshMinutes": 360,
+  "groups": [
+    {
+      "id": "gpt",
+      "name": "GPT",
+      "complex": ["gpt-6.2-astra", "gpt-6-astra"],
+      "daily": ["gpt-6.2-sol", "gpt-6.1-sol", "gpt-6-sol"],
+      "simple": ["gpt-6.1-terra"]
+    },
+    {
+      "id": "deepseek",
+      "name": "DeepSeek",
+      "complex": ["deepseek-v4-pro-0813", "deepseek-v4-pro"],
+      "daily": ["deepseek-v4.1-flash-1017", "deepseek-v4.1-flash"]
+    },
+    {
+      "id": "glm",
+      "name": "GLM",
+      "complex": ["glm-5.4", "glm-5.3"],
+      "daily": ["glm-5.3-flash"]
+    },
+    {
+      "id": "kimi",
+      "name": "Kimi",
+      "complex": ["kimi-k3.1-pro", "kimi-k3"],
+      "daily": ["kimi-k2.7-code"]
+    },
+    {
+      "id": "qwen",
+      "name": "Qwen",
+      "complex": ["qwen4-max", "qwen3.8-max"],
+      "daily": ["qwen3.7-plus"],
+      "simple": ["qwen3.8-flash"]
+    },
+    {
+      "id": "doubao",
+      "name": "Doubao Seed",
+      "complex": ["doubao-seed-2-1-pro"],
+      "daily": ["doubao-seed-2.1-lite", "doubao-seed-2.0-lite"],
+      "simple": ["doubao-seed-2.0-mini"]
+    },
+    {
+      "id": "minimax",
+      "name": "MiniMax",
+      "complex": ["MiniMax-M4"],
+      "daily": ["MiniMax-M3.1-Flash"]
+    }
+  ]
+}

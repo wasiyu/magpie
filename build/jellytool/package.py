@@ -71,7 +71,7 @@ finally:
     shutil.rmtree(iconset)
 shutil.copyfile(root / 'internal/gui/assets/jellytool-guide.md', resources / '使用说明.md')
 shutil.copyfile(root / 'internal/gui/assets/jellytool-guide.md', output.parent / '使用说明.md')
-shutil.copyfile(root / 'internal/gui/assets/jellytool-models.json', output.parent / 'model-recommendations.example.json')
+shutil.copyfile(root / 'internal/gui/assets/model-recommendations.json', output.parent / 'model-recommendations.example.json')
 shutil.copyfile(root / 'docs/plans/jellytool-model-recommendations.md', output.parent / '模型推荐配置说明.md')
 shutil.copyfile(root / 'LICENSE', resources / 'LICENSE')
 intro, separator, notices = (root / 'THIRD_PARTY_NOTICES').read_text().partition('\n----------------')

@@ -6,7 +6,7 @@ const path = require("node:path");
 const { test, after } = require("node:test");
 const { chromium, webkit } = require("playwright");
 const assets = path.resolve(process.env.JELLYTOOL_CONNECTION_ASSETS || path.join(__dirname, "../assets"));
-const defaultModelConfig = require("../assets/jellytool-models.json");
+const defaultModelConfig = require("../assets/model-recommendations.json");
 const official = "https://aiservice.jellytoken.com/v1";
 
 // One browser per engine, shared by every case in this file. Launching
@@ -683,7 +683,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const w = fixture(lang, theme), errors = [];
       w.connected = true;
       let releaseMetadata; w.modelsWait = new Promise((resolve) => { releaseMetadata = resolve; });
-      w.models = ["gpt-6.1-astra", "gpt-6-astra", "gpt-6.1-sol", "kimi-k3.1-pro", "kimi-k3.1-pro-highspeed", "qwen3.8-max", "glm-5.3", "glm-5.3-prime", "gpt-6.1-terra", "glm-5.3-flash", "glm-5.3-flashx", "gpt-6-luna", "MiniMax-M3.1-Flash", "minimax-m2.7", "minimax-m2.7-highspeed", "doubao-seed-2-1-pro", "custom-model", "custom-extra", "claude-opus-5", "test-model", ...Array.from({ length: 16 }, (_, i) => `extra-model-${i}`)];
+      w.models = ["gpt-6.2-astra", "gpt-6-astra", "gpt-6.2-sol", "kimi-k3.1-pro", "kimi-k3.1-pro-highspeed", "qwen3.8-max", "glm-5.3", "glm-5.3-prime", "gpt-6.1-terra", "glm-5.3-flash", "glm-5.3-flashx", "gpt-6-luna", "MiniMax-M3.1-Flash", "minimax-m2.7", "minimax-m2.7-highspeed", "doubao-seed-2-1-pro", "custom-model", "custom-extra", "claude-opus-5", "test-model", ...Array.from({ length: 16 }, (_, i) => `extra-model-${i}`)];
       w.chosen = ["custom-model"];
       page.on("pageerror", (e) => errors.push(e.message));
       await page.route("**/*", w.serve);
@@ -691,7 +691,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const guide = page.locator("#quickstart"), choose = guide.locator('[data-step="models"] .guide-go');
       const savedModels = guide.locator('.qs-model-summary .qs-model-summary-name');
       const savedModelTiers = guide.locator('.qs-model-summary .qs-model-tier');
-      const tierOrder = { "gpt-6.1-astra": 0, "gpt-6.1-sol": 1, "gpt-6.1-terra": 2, "gpt-6-luna": 2 };
+      const tierOrder = { "gpt-6.2-astra": 0, "gpt-6.2-sol": 1, "gpt-6.1-terra": 2 };
       const savedOrder = (ids) => ids.map((id, index) => ({ id, index })).sort((a, b) => (tierOrder[a.id] ?? 3) - (tierOrder[b.id] ?? 3) || a.index - b.index).map(({ id }) => id);
       await choose.waitFor();
       await page.waitForFunction(() => document.querySelector("#quickstart")?.getAttribute("aria-busy") === "false");
@@ -739,14 +739,14 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const tr = (s) => page.evaluate((s) => t(s), s);
       assert.deepEqual(await groups.locator("h4").allTextContents(), await Promise.all(["Solving complex problems", "Everyday work and coding", "Simple tasks"].map(tr)));
       const ids = (group) => group.locator("[data-model]").evaluateAll((bs) => bs.map((b) => b.dataset.model));
-      assert.deepEqual(await ids(groups.nth(0)), ["gpt-6.1-astra", "glm-5.3", "qwen3.8-max", "doubao-seed-2-1-pro", "kimi-k3.1-pro"]);
-      assert.equal(await picker.locator('[data-model="gpt-6-astra"]').count(), 0, "the Astra card follows the newest version the catalog lists");
-      assert.deepEqual(await ids(groups.nth(1)), ["gpt-6.1-sol", "glm-5.3-flash"]);
-      assert.deepEqual(await ids(groups.nth(2)), ["gpt-6.1-terra", "gpt-6-luna"]);
-      assert.equal(await picker.locator(".jelly-model-recommended").count(), 4, "each fixed GPT model has a recommendation badge");
-      assert.equal(await picker.locator('[data-model^="MiniMax-"],[data-model^="minimax-"]').count(), 0, "MiniMax is absent from recommendations");
+      assert.deepEqual(await ids(groups.nth(0)), ["gpt-6.2-astra", "glm-5.3", "kimi-k3.1-pro", "qwen3.8-max", "doubao-seed-2-1-pro"], "groups follow the table's priority order");
+      assert.equal(await picker.locator('[data-model="gpt-6-astra"]').count(), 0, "a group shows only its first listed candidate");
+      assert.deepEqual(await ids(groups.nth(1)), ["gpt-6.2-sol", "glm-5.3-flash", "MiniMax-M3.1-Flash"]);
+      assert.deepEqual(await ids(groups.nth(2)), ["gpt-6.1-terra"]);
+      assert.deepEqual(await picker.locator(".jelly-model-recommended").evaluateAll((bs) => bs.map((b) => b.closest("[data-model]").dataset.model)), ["gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-terra"], "each tier's first card carries the badge");
+      assert.equal(await picker.locator('[data-model^="claude-"],[data-model^="minimax-m2"]').count(), 0, "groups outside the table are absent from recommendations");
       assert.equal(await picker.locator('.jelly-model-content').evaluate((e) => e.scrollHeight <= e.clientHeight + 1), true, "recommendations are expanded without a clipped inner scroll box");
-      const workhorse = picker.locator('[data-model="gpt-6.1-sol"]');
+      const workhorse = picker.locator('[data-model="gpt-6.2-sol"]');
       const cardBeforeMetadata = await workhorse.elementHandle();
       await workhorse.focus(); await page.keyboard.down("Space");
       const metadataResponse = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/jellytool/models");
@@ -780,28 +780,28 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const bulk = (index, label) => groups.nth(index).getByRole("button", { name: label, exact: true });
       const all = bulkLabels[0], none = bulkLabels[1];
       assert.equal(await bulk(0, none).count(), 0, "an empty category offers only Select all");
-      await picker.locator('[data-model="gpt-6.1-astra"]').click();
+      await picker.locator('[data-model="gpt-6.2-astra"]').click();
       await bulk(1, all).focus(); await page.keyboard.press("Enter");
-      assert.equal(await groups.nth(1).locator('[aria-pressed="true"]').count(), 2, "Select all selects every model in this category without duplicates");
+      assert.equal(await groups.nth(1).locator('[aria-pressed="true"]').count(), 3, "Select all selects every model in this category without duplicates");
       assert.equal(await bulk(1, all).count(), 0, "the same control changes to Select none after selecting all");
       assert.equal(await groups.nth(1).locator("button.action").count(), 1);
       assert.equal(await bulk(1, none).evaluate((b) => document.activeElement === b), true, "the bulk toggle keeps keyboard focus when its label changes");
       await page.keyboard.press("Enter");
       assert.equal(await groups.nth(1).locator('[aria-pressed="true"]').count(), 0, "Select none clears the whole category");
-      assert.equal(await picker.locator('[data-model="gpt-6.1-astra"]').getAttribute("aria-pressed"), "true", "clearing one category keeps other categories selected");
+      assert.equal(await picker.locator('[data-model="gpt-6.2-astra"]').getAttribute("aria-pressed"), "true", "clearing one category keeps other categories selected");
       assert.equal(await picker.locator(".jelly-model-count").textContent(), await page.evaluate(() => t("{n} selected", { n: 2 })), "directory-only selections survive clearing a recommendation category");
       assert.equal(await bulk(1, none).count(), 0, "the same control changes back to Select all after clearing");
       assert.equal(await groups.nth(1).locator("button.action").count(), 1);
       assert.equal(await bulk(1, all).evaluate((b) => document.activeElement === b), true, "the bulk toggle keeps keyboard focus after clearing");
-      await picker.locator('[data-model="gpt-6.1-astra"]').click();
+      await picker.locator('[data-model="gpt-6.2-astra"]').click();
       await bulk(1, all).click();
-      assert.equal(await picker.locator(".jelly-model-count").textContent(), await page.evaluate(() => t("{n} selected", { n: 3 })), "selection count includes saved and newly selected models");
+      assert.equal(await picker.locator(".jelly-model-count").textContent(), await page.evaluate(() => t("{n} selected", { n: 4 })), "selection count includes saved and newly selected models");
       assert.deepEqual(w.chosen, ["custom-model"], "recommendations only edit the local draft");
       assert.deepEqual(w.posts, [], "opening and choosing do not write configuration");
       await picker.getByRole("tab", { name: await tr("Recommendations"), exact: true }).focus();
       await page.keyboard.press("End");
       assert.equal(await picker.getByRole("tab", { name: await tr("Selected"), exact: true }).getAttribute("aria-selected"), "true", "tabs support keyboard switching");
-      assert.deepEqual(await ids(picker), ["custom-model", "gpt-6.1-sol", "glm-5.3-flash"], "Selected includes saved directory models and recommendation picks");
+      assert.deepEqual(await ids(picker), ["custom-model", "gpt-6.2-sol", "glm-5.3-flash", "MiniMax-M3.1-Flash"], "Selected includes saved directory models and recommendation picks");
       await picker.locator('[data-model="glm-5.3-flash"]').click();
       assert.equal(await picker.locator('[data-model="glm-5.3-flash"]').count(), 0, "Selected permits removing a pick");
       await picker.getByRole("tab", { name: await tr("Recommendations"), exact: true }).click();
@@ -815,15 +815,15 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await picker.waitFor({ state: "detached" });
       assert.equal(await picker.count(), 0, "Cancel closes the unsaved picker");
       await choose.click();
-      await picker.locator('[data-model="gpt-6.1-sol"]').click();
+      await picker.locator('[data-model="gpt-6.2-sol"]').click();
       // Reopening checks catalog access asynchronously; save the visible pick.
-      await picker.locator('[data-model="gpt-6.1-sol"][aria-pressed="true"]').waitFor();
+      await picker.locator('[data-model="gpt-6.2-sol"][aria-pressed="true"]').waitFor();
       w.saveFailure = true;
       await picker.locator(".qs-model-actions button").last().click();
       try { await picker.getByText("fixture save failed", { exact: true }).waitFor(); }
       catch (e) { console.error("save failure state", JSON.stringify({ posts: w.posts, ui: await picker.textContent(), view: await page.evaluate(() => view) })); throw e; }
       assert.deepEqual(w.chosen, ["custom-model"]);
-      assert.equal(await picker.locator('[data-model="gpt-6.1-sol"]').getAttribute("aria-pressed"), "true", "failed Save retains the draft for retry");
+      assert.equal(await picker.locator('[data-model="gpt-6.2-sol"]').getAttribute("aria-pressed"), "true", "failed Save retains the draft for retry");
       assert.deepEqual(await savedModels.allTextContents(), ["custom-model"], "a failed Save leaves the saved summary unchanged");
       w.saveFailure = false;
       let releaseSavedState; w.stateWait = new Promise((resolve) => { releaseSavedState = resolve; });
@@ -834,13 +834,13 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.deepEqual(await savedModels.allTextContents(), ["custom-model"], "the summary waits for the authoritative saved state");
       releaseSavedState(); w.stateWait = null;
       await picker.waitFor({ state: "detached" });
-      assert.deepEqual(w.chosen, ["custom-model", "gpt-6.1-sol"]);
-      assert.deepEqual(w.posts.at(-1), { path: "/api/provider/save", body: { id: "jellytoken", models: ["custom-model", "gpt-6.1-sol"], noModels: false, fallback: [] } });
+      assert.deepEqual(w.chosen, ["custom-model", "gpt-6.2-sol"]);
+      assert.deepEqual(w.posts.at(-1), { path: "/api/provider/save", body: { id: "jellytoken", models: ["custom-model", "gpt-6.2-sol"], noModels: false, fallback: [] } });
       await savedAtModelStep(w.chosen);
       assert.deepEqual(await savedModelTiers.allTextContents(), [await tr("Everyday coding"), await tr("Other")], "saved models keep their task tiers visible in order");
       await choose.click();
-      await picker.locator('[data-model="gpt-6.1-astra"]').click();
-      await picker.locator('[data-model="gpt-6.1-astra"][aria-pressed="true"]').waitFor();
+      await picker.locator('[data-model="gpt-6.2-astra"]').click();
+      await picker.locator('[data-model="gpt-6.2-astra"][aria-pressed="true"]').waitFor();
       const writesBeforeMore = w.posts.length;
       await picker.locator(".jelly-choose-all").press("Enter");
       const editor = page.locator("#modal .editor");
@@ -848,7 +848,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal(await editor.locator(".mserves,.mnames,.mfoot,.jelly-connection").count(), 0, "guided directory exposes only model selection");
       assert.equal(await page.evaluate(() => view), "providers", "more models opens the supplier directory");
       assert.equal(await editor.locator(".jelly-rec-group,.jelly-model-tabs").count(), 0, "supplier editor has no recommendation view");
-      assert.deepEqual(await page.evaluate(() => draft.chosen), ["custom-model", "gpt-6.1-sol", "gpt-6.1-astra"], "more models carries the unsaved recommendation draft");
+      assert.deepEqual(await page.evaluate(() => draft.chosen), ["custom-model", "gpt-6.2-sol", "gpt-6.2-astra"], "more models carries the unsaved recommendation draft");
       assert.equal(w.posts.length, writesBeforeMore, "opening the directory does not save");
       await editor.locator(".mbulk input").fill("custom-extra");
       assert.equal(await editor.locator(".mchip.pick").count(), 1, "complete directory supports filtering");
@@ -857,27 +857,27 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.locator("#modal").waitFor({ state: "hidden" });
       assert.equal(await page.evaluate(() => view), "quickstart");
       await picker.getByRole("tab", { name: await tr("Selected"), exact: true }).click();
-      assert.deepEqual(await ids(picker), ["custom-model", "gpt-6.1-sol", "gpt-6.1-astra", "custom-extra"], "returning from the directory keeps all unsaved picks");
+      assert.deepEqual(await ids(picker), ["custom-model", "gpt-6.2-sol", "gpt-6.2-astra", "custom-extra"], "returning from the directory keeps all unsaved picks");
       assert.equal(w.posts.length, writesBeforeMore, "returning and switching tabs do not save");
       await picker.locator(".jelly-choose-all").press("Enter");
       await editor.locator(".models").waitFor();
-      assert.deepEqual(await page.evaluate(() => draft.chosen), ["custom-model", "gpt-6.1-sol", "gpt-6.1-astra", "custom-extra"], "reopening the directory retains the same selection");
+      assert.deepEqual(await page.evaluate(() => draft.chosen), ["custom-model", "gpt-6.2-sol", "gpt-6.2-astra", "custom-extra"], "reopening the directory retains the same selection");
       w.saveFailure = true;
       await editor.locator(".bar > .primary").click();
       await editor.getByText("fixture save failed", { exact: true }).waitFor();
-      assert.deepEqual(w.chosen, ["custom-model", "gpt-6.1-sol"], "failed directory Save leaves persisted choices alone");
+      assert.deepEqual(w.chosen, ["custom-model", "gpt-6.2-sol"], "failed directory Save leaves persisted choices alone");
       w.saveFailure = false;
       await editor.locator(".bar > .primary").click();
       await page.locator("#modal").waitFor({ state: "hidden" });
-      assert.deepEqual(w.chosen, ["custom-model", "gpt-6.1-sol", "gpt-6.1-astra", "custom-extra"], "supplier Save includes recommendations and extra models");
+      assert.deepEqual(w.chosen, ["custom-model", "gpt-6.2-sol", "gpt-6.2-astra", "custom-extra"], "supplier Save includes recommendations and extra models");
       assert.equal(await page.evaluate(() => view), "quickstart", "Save from the guided directory returns to Quick Start");
       assert.equal(await picker.count(), 0, "saving completes the selection session");
       await savedAtModelStep(w.chosen);
       // A background read must update names even when the selection count stays the same.
-      w.chosen = ["custom-model", "gpt-6.1-sol", "gpt-6.1-astra", "extra-model-0"];
+      w.chosen = ["custom-model", "gpt-6.2-sol", "gpt-6.2-astra", "extra-model-0"];
       await page.evaluate(() => refreshQuickstart());
       assert.deepEqual(await savedModels.allTextContents(), savedOrder(w.chosen), "equal-sized saved selections refresh the summary in task-tier order");
-      w.chosen = ["custom-model", "gpt-6.1-sol", "gpt-6.1-astra", "custom-extra"];
+      w.chosen = ["custom-model", "gpt-6.2-sol", "gpt-6.2-astra", "custom-extra"];
       await page.evaluate(() => refreshQuickstart());
       await choose.click(); await picker.locator(".jelly-choose-all").press("Enter");
       await editor.locator(".mchip.pick").filter({ hasText: "custom-extra" }).first().click();
@@ -887,7 +887,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.locator("#modal").waitFor({ state: "hidden" });
       assert.equal(await page.evaluate(() => view), "quickstart", "discarding returns to Quick Start");
       assert.equal(w.posts.length, writesBeforeCancel, "Cancel never saves");
-      assert.deepEqual(w.chosen, ["custom-model", "gpt-6.1-sol", "gpt-6.1-astra", "custom-extra"], "Cancel restores the previously saved selection");
+      assert.deepEqual(w.chosen, ["custom-model", "gpt-6.2-sol", "gpt-6.2-astra", "custom-extra"], "Cancel restores the previously saved selection");
       await choose.click(); await picker.locator(".jelly-choose-all").press("Enter");
       await editor.locator(".models").waitFor();
       await page.keyboard.press("Escape");
@@ -900,11 +900,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await editor.locator(".bar > .primary").click();
       await page.locator("#modal").waitFor({ state: "hidden" });
       assert.equal(await page.evaluate(() => view), "providers", "direct supplier Save stays on Providers");
-      w.chosen = ["gpt-6.1-sol"];
+      w.chosen = ["gpt-6.2-sol"];
       await page.locator('#nav [data-view="quickstart"]').click();
       await page.waitForFunction(() => document.querySelector("#quickstart")?.getAttribute("aria-busy") !== "true");
       await choose.click();
-      await picker.locator('[data-model="gpt-6.1-sol"]').click();
+      await picker.locator('[data-model="gpt-6.2-sol"]').click();
       await picker.getByRole("tab", { name: await tr("Selected"), exact: true }).click();
       assert.equal(await picker.locator("[data-model]").count(), 0);
       await picker.getByText(await tr("No models selected yet."), { exact: true }).waitFor();
@@ -951,7 +951,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
   for (const lang of ["en", "zh", "zh-TW", "ja", "de"]) {
-    test(`${engine} ${lang}: fixed GPT recommendations require model access before selection`, async (t) => {
+    test(`${engine} ${lang}: recommendations show only models the API catalog lists`, async (t) => {
       const { context, page } = await newPage(engine, { viewport: { width: 1100, height: 850 }, reducedMotion: "reduce" });
       t.after(() => closePage(context));
       const w = fixture(lang, "light"), errors = [];
@@ -964,36 +964,22 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.goto("http://jellytool.fixture/?view=quickstart");
       await page.locator('#quickstart [data-step="models"] .guide-go').click();
       const picker = page.locator(".qs-model-picker");
-      const notice = await page.evaluate(() => t("Please enable model access in Jellytoken first."));
-      // The supplier editor lists older GPT IDs the key's catalog doesn't; once
-      // the catalog is read the cards are redrawn as the configured fallbacks.
-      await picker.locator('[data-kind="complex"] [data-model="gpt-6.2-astra"]').waitFor();
-      assert.equal(await picker.locator('[data-model="gpt-6-astra"], [data-model="gpt-6.1-sol"]').count(), 0, "cards drawn from the supplier list are replaced");
-      for (const [id, tier] of [["gpt-6.2-astra", "complex"], ["gpt-6.2-sol", "daily"], ["gpt-6.1-terra", "simple"], ["gpt-6-luna", "simple"]]) {
-        const card = picker.locator(`[data-kind="${tier}"] [data-model="${id}"]`);
-        assert.equal(await card.count(), 1, "GPT stays visible without access");
-        assert.equal((await card.locator(".jelly-model-recommended").textContent()).endsWith(await page.evaluate(() => t("Recommended"))), true);
-        await card.click();
-        assert.equal(await card.getAttribute("aria-pressed"), "false");
-        assert.equal(await page.locator("#status").textContent(), notice);
-        assert.equal(await page.locator("#status").isVisible(), true, "permission toast is visible");
-      }
-      // Price metadata cannot remove the fixed recommendations on redraw.
+      // The supplier editor lists GPT IDs the key's catalog doesn't; once the
+      // catalog is read they are gone, and so is the tier left empty.
+      await page.waitForFunction(() => document.querySelector('.qs-model-picker [data-kind="complex"]') && !document.querySelector('.qs-model-picker [data-model^="gpt-"]'));
+      const ids = (sel) => picker.locator(sel).evaluateAll((bs) => bs.map((b) => b.dataset.model));
+      assert.deepEqual(await ids('[data-kind="complex"] [data-model]'), ["glm-5.3"]);
+      assert.deepEqual(await ids('[data-kind="daily"] [data-model]'), ["MiniMax-M3.1-Flash"]);
+      assert.equal(await picker.locator('[data-kind="simple"]').count(), 0, "a tier with no listed model is left out");
+      assert.deepEqual(await picker.locator(".jelly-model-recommended").evaluateAll((bs) => bs.map((b) => b.closest("[data-model]").dataset.model)), ["glm-5.3", "MiniMax-M3.1-Flash"], "the first listed card of each tier is the recommended one");
       await picker.locator('button[data-category="complex"]').click();
       assert.equal(await picker.locator('[data-model="glm-5.3"]').getAttribute("aria-pressed"), "true");
-      assert.equal(await picker.locator('[data-model="gpt-6.2-astra"]').getAttribute("aria-pressed"), "false");
-      assert.equal(await picker.locator('button[data-category="complex"]').textContent(), await page.evaluate(() => t("Clear")), "partial access does not claim every displayed model is selected");
-      await picker.locator('button[data-category="complex"]').click();
-      assert.equal(await picker.locator('button[data-category="complex"]').textContent(), await page.evaluate(() => t("Select available models")));
-      await picker.locator('button[data-category="complex"]').click();
-      await picker.locator('button[data-category="simple"]').click();
-      assert.equal(await picker.locator('[data-kind="simple"] [aria-pressed="true"]').count(), 0);
-      assert.equal(await page.locator("#status").textContent(), notice);
+      assert.equal(await picker.locator('button[data-category="complex"]').textContent(), await page.evaluate(() => t("Clear")));
       await picker.locator('[data-tab="selected"]').click();
-      assert.deepEqual(await picker.locator('[data-model]').evaluateAll((bs) => bs.map((b) => b.dataset.model)), ["custom-model", "MiniMax-M3.1-Flash", "glm-5.3"], "existing MiniMax picks survive removal from recommendations");
+      assert.deepEqual(await ids("[data-model]"), ["custom-model", "MiniMax-M3.1-Flash", "glm-5.3"]);
       await picker.locator(".qs-model-actions button").last().click();
       await picker.waitFor({ state: "detached" });
-      assert.deepEqual(w.chosen, ["custom-model", "MiniMax-M3.1-Flash", "glm-5.3"], "unauthorized GPT models never enter the saved selection");
+      assert.deepEqual(w.chosen, ["custom-model", "MiniMax-M3.1-Flash", "glm-5.3"], "models the catalog doesn't list never enter the saved selection");
       assert.deepEqual(errors, []);
     });
   }
@@ -1001,7 +987,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
   for (const failed of [false, true]) {
-    test(`${engine}: GPT selection uses the API catalog, failed=${failed}`, async (t) => {
+    test(`${engine}: recommendations follow the API catalog, failed=${failed}`, async (t) => {
       const { context, page } = await newPage(engine, { reducedMotion: "reduce" });
       t.after(() => closePage(context));
       const w = fixture("zh", "light"); w.connected = true;
@@ -1013,19 +999,27 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.goto("http://jellytool.fixture/?view=quickstart");
       await modelsOpen(page);
       const picker = page.locator(".qs-model-picker");
-      await picker.locator('button[data-category="simple"]').click();
-      assert.equal(await picker.locator('[data-kind="simple"] [aria-pressed="true"]').count(), 0, "bulk selection waits for the API result");
+      const empty = await page.evaluate(() => t("No reviewed recommendations match this key's text models. Choose from All models."));
+      assert.equal(await picker.locator(".jelly-rec-group").count(), 0, "nothing in the supplier list is in the table");
+      await picker.getByText(empty, { exact: true }).waitFor();
       release();
       if (failed) {
-        await page.waitForFunction(() => document.querySelector("#status").textContent === t("Could not verify model access. Refresh the model list and try again."));
-        assert.equal(await picker.locator('[aria-pressed="true"]').count(), 0);
+        await page.waitForResponse((r) => new URL(r.url()).pathname === "/api/jellytool/models");
+        await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        assert.equal(await picker.locator(".jelly-rec-group").count(), 0, "a failed catalog read shows no recommendation it can't vouch for");
       } else {
-        await page.waitForFunction(() => document.querySelector('[data-model="gpt-6-luna"]').getAttribute("aria-pressed") === "true");
-        assert.equal(await picker.locator('[data-model="gpt-6.1-terra"]').getAttribute("aria-pressed"), "true", "both simple GPT roles are selected from the API catalog");
+        await picker.locator('[data-kind="simple"] [data-model="gpt-6.1-terra"]').waitFor();
+        assert.equal(await picker.getByText(empty, { exact: true }).count(), 0);
+        const ids = (tier) => picker.locator(`[data-kind="${tier}"] [data-model]`).evaluateAll((bs) => bs.map((b) => b.dataset.model));
+        assert.deepEqual(await ids("complex"), ["gpt-6-astra"], "a group falls back to a later candidate the catalog lists");
+        assert.deepEqual(await ids("daily"), ["gpt-6.1-sol"]);
+        assert.deepEqual(await ids("simple"), ["gpt-6.1-terra"], "Luna is no longer recommended");
         await picker.locator('[data-model="gpt-6.1-sol"]').click();
         assert.equal(await picker.locator('[data-model="gpt-6.1-sol"]').getAttribute("aria-pressed"), "true", "missing supplier editor IDs cannot deny API-authorized models");
         await picker.locator('button[data-category="simple"]').click();
-        assert.equal(await picker.locator('[data-kind="simple"] [aria-pressed="true"]').count(), 0, "the next bulk click clears the selected simple models");
+        assert.equal(await picker.locator('[data-model="gpt-6.1-terra"]').getAttribute("aria-pressed"), "true");
+        await picker.locator('button[data-category="simple"]').click();
+        assert.equal(await picker.locator('[data-kind="simple"] [aria-pressed="true"]').count(), 0, "the next bulk click clears the selected simple model");
       }
       assert.deepEqual(w.posts, [], "selection remains a local draft");
     });
@@ -1051,28 +1045,25 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 }
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
-  test(`${engine}: recommendation configuration changes display on reload without granting access`, async (t) => {
+  test(`${engine}: a changed recommendation table shows on reload and grants no access`, async (t) => {
     const { context, page } = await newPage(engine, { reducedMotion: "reduce" });
     t.after(() => closePage(context));
-    const w = fixture("zh", "light"); w.connected = true; w.models = ["custom-model"];
-    w.modelConfig = { version: 2, tiers: { complex: [], daily: [{ id: "gpt-custom", alwaysShow: true, recommended: true, name: "Configured GPT" }], simple: [] } };
+    const w = fixture("zh", "light"); w.connected = true; w.models = ["custom-model", "custom-extra"];
+    w.modelConfig = { version: 3, groups: [{ id: "mine", daily: ["gpt-custom", "custom-extra"] }] };
     await page.route("**/*", w.serve);
     await page.goto("http://jellytool.fixture/?view=quickstart");
-    const choose = page.locator('#quickstart [data-step="models"] .guide-go');
     await modelsOpen(page);
     const picker = page.locator(".qs-model-picker");
-    assert.equal(await picker.locator('[data-kind="daily"] [data-model="gpt-custom"]').count(), 1);
-    assert.equal(await picker.locator('[data-model^="gpt-6"]').count(), 0);
-    await picker.locator('[data-model="gpt-custom"]').click();
-    assert.equal(await picker.locator('[data-model="gpt-custom"]').getAttribute("aria-pressed"), "false");
-    assert.equal(await page.locator("#status").textContent(), await page.evaluate(() => t("Please enable model access in Jellytoken first.")));
-    w.modelConfig = { version: 1, tiers: { complex: [{ id: "custom-model", recommended: true, name: "My model" }], daily: [], simple: [] } };
+    await picker.locator('[data-kind="daily"] [data-model="custom-extra"]').waitFor();
+    assert.equal(await picker.locator('[data-model="gpt-custom"]').count(), 0, "a candidate the catalog doesn't list is never shown");
+    assert.equal(await picker.locator(".jelly-rec-group").count(), 1);
+    w.modelConfig = { version: 3, groups: [{ id: "mine", complex: ["custom-model"] }] };
     await page.reload(); await modelsOpen(page);
-    assert.equal(await picker.locator('[data-kind="complex"] [data-model="custom-model"]').count(), 1);
-    assert.equal(await picker.locator('[data-model="gpt-custom"]').count(), 0, "a reload reads the edited configuration");
+    await picker.locator('[data-kind="complex"] [data-model="custom-model"]').waitFor();
+    assert.equal(await picker.locator('[data-model="custom-extra"]').count(), 0, "a reload reads the changed table");
     await picker.locator('button[data-category="complex"]').click();
     assert.equal(await picker.locator('[data-model="custom-model"]').getAttribute("aria-pressed"), "true");
-    assert.deepEqual(w.posts, [], "reloading recommendation config never writes provider choices");
+    assert.deepEqual(w.posts, [], "reloading the table never writes provider choices");
   });
 }
 

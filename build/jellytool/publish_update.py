@@ -9,7 +9,7 @@ never names a file that isn't there yet.
     python3 build/jellytool/publish_update.py --version 0.1.7 \
       --arm64 Jellytool-macOS-Apple-Silicon.dmg --amd64 Jellytool-macOS-Intel.dmg \
       --windows-x64 Jellytool-Windows-x64-Setup.exe --windows-arm64 Jellytool-Windows-ARM64-Setup.exe \
-      --base-url https://jellytool-release.oss-cn-shanghai.aliyuncs.com/jellytool \
+      --base-url https://yj-airt-prod.oss-cn-shanghai.aliyuncs.com/jellytool \
       --notes-file notes.md --output /new/folder
 
 The feed's address is built into the app (`package-multi.py --update-feed

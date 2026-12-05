@@ -1,47 +1,80 @@
 # Jellytool 模型推荐配置
 
-实际使用的配置是 `~/.config/jellytool/model-recommendations.json`（配置了 XDG 或便携目录时，跟随 Jellytool 的数据目录）。首次启动自动创建。安装新版时，能读取的旧版 `version: 1` 配置会被新版推荐配置替换，原文件另存为 `model-recommendations.json.v1.bak`；`version: 2` 配置和写错的 JSON 都会保留。安装包旁的 `model-recommendations.example.json` 是参考副本，编辑实际配置才会生效。
+「快速上手」第二步的模型推荐由一张推荐表决定。推荐表发布在 OSS 上，改推荐不用发新版：
 
-默认配置里四个 GPT 条目都带 `latest`：Astra、Sol、Terra、Luna 各自显示当前 Key 目录里版本最高的型号（按数字逐段比较，`gpt-6.10-sol` 高于 `gpt-6.9-sol`）。目录里一个都没有时（没有 GPT 权限），显示 `id` 写的 `gpt-6.2-astra`、`gpt-6.2-sol`、`gpt-6.1-terra`、`gpt-6-luna`，点击时提示先开通权限。
+| 环境 | 地址 |
+| --- | --- |
+| 正式 | `https://yj-airt-prod.oss-cn-shanghai.aliyuncs.com/jellytool/model-recommendations.json` |
+| 测试（staging） | `https://yj-airt-prod.oss-cn-shanghai.aliyuncs.com/jellytool/model-recommendations-pre.json` |
 
-DeepSeek 默认推荐为复杂档的 `deepseek-v4-pro-0813` 和日常档的
-`deepseek-v4.1-flash-1017`。自动计算时先比较模型版本，同版本优先带 `-MMDD`
-日期的型号，再按日期从晚到早选择；没有带日期的型号时使用无日期型号。
-配置里明确填写的完整 `id` 会固定到该型号，不会自动换成其他日期。
+安装包里也带一份（`internal/gui/assets/model-recommendations.json`，安装包旁的
+`model-recommendations.example.json` 是它的副本），在还没拿到线上推荐表、或者一直没网时使用。
 
-例如，下面的完整配置只展示四个 GPT 型号，各自跟随最高版本：
+## 推荐规则
+
+- `groups` 的顺序就是优先级。现在是 GPT、DeepSeek、GLM、Kimi、Qwen、豆包、MiniMax；
+  Claude、Gemini、混元等不在表里，不推荐，只在「完整目录」里出现。
+- 每组有 `complex`（复杂任务档）、`daily`（日常任务档）、`simple`（简单任务档）三个候选列表。
+  每一档按组的顺序检查：取这一组候选里**当前 Key 目录有的第一个**，有就展示一张卡，
+  一个都没有就跳过这一组。所以 Key 没有 GPT 权限时，看不到任何 GPT 卡片。
+- 某一档一个模型都没有，这一档整个不显示；三档都没有时，提示去「完整目录」选择。
+- 每一档排第一的卡片标「★ 推荐」。
+- 推荐只决定展示，不赋予权限，也不会改动已保存的选择。
+
+## 推荐表格式
 
 ```json
 {
-  "version": 2,
-  "tiers": {
-    "complex": [
-      { "latest": "astra", "id": "gpt-6.2-astra", "recommended": true, "alwaysShow": true }
-    ],
-    "daily": [
-      { "latest": "sol", "id": "gpt-6.2-sol", "recommended": true, "alwaysShow": true }
-    ],
-    "simple": [
-      { "latest": "terra", "id": "gpt-6.1-terra", "recommended": true, "alwaysShow": true },
-      { "latest": "luna", "id": "gpt-6-luna", "recommended": true, "alwaysShow": true }
-    ]
-  }
+  "version": 3,
+  "refreshMinutes": 360,
+  "groups": [
+    {
+      "id": "glm",
+      "name": "GLM",
+      "complex": ["glm-5.4", "glm-5.3"],
+      "daily": ["glm-5.3-flash"]
+    }
+  ]
 }
 ```
 
 | 字段 | 含义 |
 | --- | --- |
-| `tiers.complex` | 解决复杂问题，数组顺序就是显示顺序 |
-| `tiers.daily` | 日常工作与编码 |
-| `tiers.simple` | 简单任务 |
-| `id` | 完整模型 ID，必须使用接口里的拼写 |
-| `latest` | 可选，`astra`、`sol`、`terra` 或 `luna`。填写后显示目录里该 GPT 型号的最高版本，`id` 必须是同一型号（如 `gpt-6.2-sol`），只在目录里一个都没有时显示；同一型号只能写一次。不填则固定为 `id` |
-| `name` | 可选的显示名称，不改变请求使用的 ID |
-| `recommended` | `true` 显示“★ 推荐”，省略或 `false` 则不标记 |
-| `alwaysShow` | `true` 时未开通也显示；省略或 `false` 时仅在接口目录包含该型号时展示 |
+| `version` | 固定为 `3` |
+| `refreshMinutes` | 可选。客户端拿到这份表后，隔多少分钟再拉一次，10 到 10080，默认 360（6 小时） |
+| `groups[].id` | 组的标识，小写字母、数字和连字符，不能重复 |
+| `groups[].name` | 可选，组名，只用于阅读 |
+| `complex` / `daily` / `simple` | 可选，该档的候选模型 ID，按顺序取第一个 Key 有的；不填或 `[]` 表示这一组不推荐该档 |
 
-在现有文件上调整即可：改 `id` 可换型号，移动条目可改档位，删除条目可从推荐里移除。一个 ID 只能出现一次。把某档设成 `[]` 会隐藏该档卡片；删除整个档位字段会恢复该档的自动计算，同时避免重复展示已在其他档位配置的 ID。比如仅保留 `"tiers": {}`，就会让三个档位都自动计算。
+模型 ID 必须和 Jellytoken 接口里的拼写完全一致（区分大小写，比如 `MiniMax-M4`）。
+同一个 ID 在整张表里只能出现一次。JSON 不支持注释和末尾逗号。
 
-保存后刷新页面或重启 Jellytool。JSON 不支持注释和末尾逗号；写错时界面会显示配置错误，程序不会覆盖或清空你的文件。
+## 发布一份新的推荐表
 
-配置只决定推荐展示，不赋予权限，也不自动改动供应商选集。没有权限的固定卡片点击时会提示先开通；全选只选接口允许的模型。要实际使用调整后的选集，仍需在页面点击“保存选择”。
+1. 改 `internal/gui/assets/model-recommendations.json`（安装包内置的那份，也是线上那份的底稿），
+   跑 `node --test internal/gui/tests/jellytool-model-tiers.test.cjs` 和
+   `go test -tags jellytool ./internal/gui -run JellytoolModelConfig`。
+2. 先复制一份改名为 `model-recommendations-pre.json`，传到测试地址，用预发包确认第二步的展示。
+3. 再把 `model-recommendations.json` 原名传到正式地址。`Content-Type` 用 `application/json`，
+   HTTP 头加 `Cache-Control: no-cache`。
+
+客户端拿到新表的时间：启动后 20 秒内拉一次；之后打开第二步时，本地副本超过
+`refreshMinutes` 才会再拉，新表在下一次打开页面时生效。上传了写错的表（JSON 错误、
+字段不认识、ID 重复等）不会生效，客户端继续用上一份正确的表，所以传之前先跑第 1 步的测试。
+
+## 并发
+
+阿里云 OSS 单个文件的读写上限是每秒 2,000 次，这个文件 2–3 KB，带宽不会成为瓶颈。
+客户端请求时会带上次拿到的 ETag，表没变时 OSS 只回 304；启动时的拉取加了随机延迟，
+同时启动的客户端不会一起请求。被限流或出错时客户端继续用本地副本。以后用户量很大时，
+在前面加一层 CDN 即可，地址不变。
+
+## 在本机试一份推荐表
+
+把表写到 Jellytool 数据目录的 `model-recommendations.json`（通常是
+`~/.config/jellytool/model-recommendations.json`），刷新页面即可生效。这个文件优先于线上的表，
+Jellytool 不会写它，用完记得删掉，否则一直不会用线上的表。写错时推荐区域会报错，文件保留。
+
+升级到这一版时，旧版自动生成的 `version: 1` 或 `version: 2` 配置会被移到
+`model-recommendations.json.v1.bak` / `.v2.bak`，因为它的字段（`alwaysShow`、`latest`、
+按档列出的条目）已经不用了。

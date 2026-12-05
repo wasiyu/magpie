@@ -3,7 +3,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 const { test } = require("node:test");
-const defaultModelConfig = require("../assets/jellytool-models.json");
+const defaultModelConfig = require("../assets/model-recommendations.json");
 const { chromium, webkit } = require("playwright");
 const { settled } = require("./reader.cjs");
 

@@ -29,6 +29,11 @@ func jellytoolFixture(t *testing.T) http.Handler {
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, ".cache"))
 	appdir.UseExecutable("")
+	// The published recommendation table is never fetched in a test; the
+	// config tests serve their own.
+	url := jellytoolModelConfigURL
+	jellytoolModelConfigURL = func() string { return "" }
+	t.Cleanup(func() { jellytoolModelConfigURL = url })
 	var ps []plugin.Provider
 	if err := json.Unmarshal([]byte(`[{"id":"jellytoken","name":"Jellytoken","npm":"@ai-sdk/openai-compatible","api":"https://aiservice.jellytoken.com/v1","single":true,"signedIn":true,"methods":[{"type":"api","label":"API key"}],"accounts":[{"key":"jellytoken","type":"api"}],"models":[{"id":"vendor/text.v1:exact","name":"vendor/text.v1:exact","npm":"@ai-sdk/openai-compatible","outputs":["text"]},{"id":"vendor/other.v2:exact","name":"vendor/other.v2:exact","npm":"@ai-sdk/openai-compatible","outputs":["text"]},{"id":"vendor/image","outputs":["image"]}]}]`), &ps); err != nil {
 		t.Fatal(err)

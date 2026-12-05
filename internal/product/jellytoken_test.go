@@ -8,16 +8,16 @@ func TestJellytokenSites(t *testing.T) {
 	was := JellytokenEnv
 	t.Cleanup(func() { JellytokenEnv = was })
 	for _, tc := range []struct {
-		env, login, api string
-		pinned          bool
+		env, login, api, models string
+		pinned                  bool
 	}{
-		{"production", "https://www.jellytoken.com", "https://aiservice.jellytoken.com/v1", false},
-		{"staging", "https://jelly-pre.gamenow.club", "https://pre-aiservice.gamenow.club/v1", true},
+		{"production", "https://www.jellytoken.com", "https://aiservice.jellytoken.com/v1", "https://yj-airt-prod.oss-cn-shanghai.aliyuncs.com/jellytool/model-recommendations.json", false},
+		{"staging", "https://jelly-pre.gamenow.club", "https://pre-aiservice.gamenow.club/v1", "https://yj-airt-prod.oss-cn-shanghai.aliyuncs.com/jellytool/model-recommendations-pre.json", true},
 	} {
 		t.Run(tc.env, func(t *testing.T) {
 			JellytokenEnv = tc.env
 			site := Jellytoken()
-			if site.Env != tc.env || site.Login != tc.login || site.API != tc.api || site.Pinned != tc.pinned {
+			if site.Env != tc.env || site.Login != tc.login || site.API != tc.api || site.Pinned != tc.pinned || site.ModelConfig != tc.models {
 				t.Fatalf("got %+v", site)
 			}
 		})
