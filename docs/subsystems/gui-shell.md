@@ -1740,10 +1740,7 @@ processor labels come from `package_name()` in `build/jellytool/package-multi.py
 On OSS, put all four installers under `jellytool/<version>/` and publish
 `jellytool/latest.json` last. The version directory gives each release its own
 URLs. Each key under `assets` is the installer's own file name, and its `url`
-points to that installer. 0.2.3 looked a Mac's image up as
-`Jellytool-darwin-arm64.dmg` / `Jellytool-darwin-amd64.dmg`, so
-`publish_update.py` also writes those two names, the same entries, until
-`--no-legacy-names` once no 0.2.3 is in use.
+points to that installer.
 Keep previously published objects accessible for clients holding their URLs.
 
 #### Jellytool version numbers

@@ -32,9 +32,6 @@ VERSION_RE = re.compile(r"^\d+\.\d+\.\d+$")
 TARGETS = ("darwin/arm64", "darwin/amd64", "windows/amd64", "windows/arm64")
 package_name = runpy.run_path(str(Path(__file__).with_name("package-multi.py")))["package_name"]
 DEFAULT_PAGE = "https://www.jellytoken.com/"
-# The names 0.2.3 looks its disk image up by, before the feed used the
-# installers' own names. Drop them (--no-legacy-names) once no 0.2.3 is in use.
-LEGACY_MAC_NAMES = {"darwin/arm64": "Jellytool-darwin-arm64.dmg", "darwin/amd64": "Jellytool-darwin-amd64.dmg"}
 
 
 def https_url(value, what):
@@ -70,7 +67,7 @@ def verify_dmg(path):
     return team.group(1)
 
 
-def build(version, images, base_url, notes, page, output, verify=True, legacy_names=True):
+def build(version, images, base_url, notes, page, output, verify=True):
     """Map each OS/architecture target to its installer and write the release feed."""
     if not VERSION_RE.match(version):
         raise ValueError(f"version must look like 0.1.7: {version}")
@@ -101,11 +98,6 @@ def build(version, images, base_url, notes, page, output, verify=True, legacy_na
     for asset in assets.values():
         source, name = asset.pop("_file")
         shutil.copyfile(source, release_dir / name)
-    if legacy_names:
-        # 0.2.3 looks its disk image up as Jellytool-darwin-<arch>.dmg: the same
-        # entries under those names let it find this release.
-        for target, old in LEGACY_MAC_NAMES.items():
-            assets[old] = dict(assets[package_name(target) + ".dmg"])
     feed = {"product": "jellytool", "version": version, "notes": notes, "url": page, "assets": assets}
     (output / "latest.json").write_text(json.dumps(feed, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return feed
@@ -123,15 +115,13 @@ def main(argv=None):
     parser.add_argument("--notes-file", type=Path, help="Markdown release notes; <!-- lang:zh --> splits languages")
     parser.add_argument("--output", type=Path, required=True, help="new folder for the files to upload")
     parser.add_argument("--skip-verify", action="store_true", help="don't check the signatures (a local test only)")
-    parser.add_argument("--no-legacy-names", action="store_true",
-                        help="leave out the Jellytool-darwin-<arch>.dmg names 0.2.3 looks for, once no 0.2.3 is in use")
     args = parser.parse_args(argv)
     notes = args.notes_file.read_text(encoding="utf-8") if args.notes_file else ""
     try:
         images = {"darwin/arm64": args.arm64, "darwin/amd64": args.amd64,
                   "windows/amd64": args.windows_x64, "windows/arm64": args.windows_arm64}
         feed = build(args.version, images, args.base_url, notes, args.page_url,
-                     args.output, verify=not args.skip_verify, legacy_names=not args.no_legacy_names)
+                     args.output, verify=not args.skip_verify)
     except (ValueError, RuntimeError, subprocess.CalledProcessError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 1

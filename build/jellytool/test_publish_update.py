@@ -41,10 +41,8 @@ class PublishUpdateTests(unittest.TestCase):
             "windows/amd64": "Jellytool-Windows-x64-Setup.exe",
             "windows/arm64": "Jellytool-Windows-ARM64-Setup.exe",
         }
-        # each installer under its own file name, and the two Mac names 0.2.3 looks for
-        self.assertEqual(sorted(on_disk["assets"]), sorted([*expected.values(), "Jellytool-darwin-arm64.dmg", "Jellytool-darwin-amd64.dmg"]))
-        self.assertEqual(on_disk["assets"]["Jellytool-darwin-arm64.dmg"], on_disk["assets"]["Jellytool-macOS-Apple-Silicon.dmg"])
-        self.assertEqual(on_disk["assets"]["Jellytool-darwin-amd64.dmg"], on_disk["assets"]["Jellytool-macOS-Intel.dmg"])
+        # each installer under its own file name, and nothing else
+        self.assertEqual(sorted(on_disk["assets"]), sorted(expected.values()))
         for target, name in expected.items():
             relative = "0.2.0/" + name
             asset = on_disk["assets"][name]
@@ -54,11 +52,6 @@ class PublishUpdateTests(unittest.TestCase):
             self.assertEqual(asset["size"], image.stat().st_size)
             self.assertEqual(asset["sha256"], hashlib.sha256(image.read_bytes()).hexdigest())
         self.assertEqual(sorted(p.name for p in (self.dir / "out").iterdir()), ["0.2.0", "latest.json"])
-
-    def test_legacy_names_can_be_left_out(self):
-        feed = self.build(legacy_names=False)
-        self.assertEqual(sorted(feed["assets"]), sorted(["Jellytool-macOS-Apple-Silicon.dmg", "Jellytool-macOS-Intel.dmg",
-                                                          "Jellytool-Windows-x64-Setup.exe", "Jellytool-Windows-ARM64-Setup.exe"]))
 
     def test_refuses_what_the_app_would_refuse(self):
         for name, overrides in {

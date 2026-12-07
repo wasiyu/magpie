@@ -33,9 +33,6 @@ import (
 // (Jellytool-macOS-Apple-Silicon.dmg, Jellytool-macOS-Intel.dmg). An Intel
 // build under Rosetta takes the Apple silicon image (arch). Off a Mac it is
 // "", which no feed names: Windows updates open the download page.
-//
-// 0.2.3 looked for Jellytool-darwin-<arch>.dmg; publish_update.py keeps those
-// names beside these until no 0.2.3 is in use.
 func JellytoolAsset() string {
 	if goos != "darwin" {
 		return ""
