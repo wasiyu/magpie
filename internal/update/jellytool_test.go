@@ -52,6 +52,7 @@ func TestJellytoolFeedIdentity(t *testing.T) {
 // only opens the release page; one that names assets is taken unsigned when
 // each asset can be downloaded safely, and refused when one can't.
 func TestJellytoolUnsignedRelease(t *testing.T) {
+	onSystem(t, "darwin", "arm64", false) // the disk image is a Mac's
 	rel := Release{Product: "jellytool", Version: "9.0.0", URL: "https://downloads.example/jellytool"}
 	var release atomic.Value
 	release.Store(rel)
@@ -113,6 +114,7 @@ func fetchFixture(t *testing.T, body []byte, signer func(context.Context, string
 }
 
 func TestFetchJellytoolDownloadsChecksAndKeeps(t *testing.T) {
+	onSystem(t, "darwin", "arm64", false) // the disk image is a Mac's
 	body := []byte(strings.Repeat("jellytool disk image ", 500))
 	var signed []string
 	rel, dir, hits := fetchFixture(t, body, func(_ context.Context, bundle, dmg string) error {
@@ -139,6 +141,7 @@ func TestFetchJellytoolDownloadsChecksAndKeeps(t *testing.T) {
 }
 
 func TestFetchJellytoolRefusesWhatDoesNotCheck(t *testing.T) {
+	onSystem(t, "darwin", "arm64", false) // the disk image is a Mac's
 	body := []byte(strings.Repeat("x", 4096))
 	ok := func(context.Context, string, string) error { return nil }
 
@@ -172,5 +175,42 @@ func TestFetchJellytoolRefusesWhatDoesNotCheck(t *testing.T) {
 	rel.Version, rel.Assets = "0.2.0", map[string]Asset{}
 	if _, err := FetchJellytool(context.Background(), rel, ""); err == nil {
 		t.Fatal("a release with no asset for this Mac was taken")
+	}
+}
+
+// A Mac looks for its installer under the installer's own file name, the
+// one package-multi.py gives it; an Intel build under Rosetta takes Apple
+// silicon's. Off a Mac nothing is looked for: Windows opens the download
+// page.
+func TestJellytoolAssetIsTheInstallerName(t *testing.T) {
+	for _, c := range []struct {
+		os, arch string
+		tr       bool
+		want     string
+	}{
+		{"darwin", "arm64", false, "Jellytool-macOS-Apple-Silicon.dmg"},
+		{"darwin", "amd64", false, "Jellytool-macOS-Intel.dmg"},
+		{"darwin", "amd64", true, "Jellytool-macOS-Apple-Silicon.dmg"},
+		{"windows", "amd64", false, ""},
+		{"windows", "arm64", false, ""},
+		{"linux", "amd64", false, ""},
+	} {
+		onSystem(t, c.os, c.arch, c.tr)
+		if got := JellytoolAsset(); got != c.want {
+			t.Errorf("%s/%s translated=%v: JellytoolAsset = %q, want %q", c.os, c.arch, c.tr, got, c.want)
+		}
+		// a feed with an empty name never offers a Mac's download elsewhere
+		if c.want == "" && HasJellytoolAsset(&Release{Assets: map[string]Asset{"": {}}}) {
+			t.Errorf("%s/%s: an empty asset name counts as this machine's", c.os, c.arch)
+		}
+	}
+	script, err := os.ReadFile(filepath.Join("..", "..", "build", "jellytool", "package-multi.py"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, platform := range []string{`"darwin/arm64": "macOS-Apple-Silicon"`, `"darwin/amd64": "macOS-Intel"`} {
+		if !strings.Contains(string(script), platform) {
+			t.Errorf("package-multi.py no longer names %s; JellytoolAsset must follow it", platform)
+		}
 	}
 }

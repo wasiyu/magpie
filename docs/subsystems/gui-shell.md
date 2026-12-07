@@ -1640,8 +1640,10 @@ and `install` refuses self-installation: the app never replaces itself, installs
 on quit or restarts into a new version. What it does is fetch the disk image and
 hand it to the user:
 
-- A feed that names a disk image for this Mac (`update.JellytoolAsset()`,
-  `Jellytool-darwin-<arch>.dmg`) makes the check stop at `found`, with the
+- A feed that names a disk image for this Mac (`update.JellytoolAsset()`: the
+  installer's own file name, `Jellytool-macOS-Apple-Silicon.dmg` or
+  `Jellytool-macOS-Intel.dmg`; an Intel build under Rosetta takes Apple
+  silicon's, and off a Mac it names nothing) makes the check stop at `found`, with the
   image's size. Nothing is downloaded by the clock (`fetchDue` is false in a
   Jellytool build, and Settings' `NoAutoDownload` is taken as always on): the
   image is some 100MB, and it goes into the user's Downloads folder, so only a
@@ -1700,10 +1702,10 @@ For example, host a JSON file like this at the configured feed URL (the
   "notes": "- Improved model selection\n<!-- lang:zh -->\n- 改善模型选择",
   "url": "https://downloads.example/jellytool/0.2.0",
   "assets": {
-    "Jellytool-darwin-arm64.dmg": {"url": "https://downloads.example/jellytool/0.2.0/Jellytool-macOS-Apple-Silicon.dmg", "size": 123456789, "sha256": "<64 hex digits>"},
-    "Jellytool-darwin-amd64.dmg": {"url": "https://downloads.example/jellytool/0.2.0/Jellytool-macOS-Intel.dmg", "size": 123456789, "sha256": "<64 hex digits>"},
-    "Jellytool-windows-amd64.exe": {"url": "https://downloads.example/jellytool/0.2.0/Jellytool-Windows-x64-Setup.exe", "size": 123456789, "sha256": "<64 hex digits>"},
-    "Jellytool-windows-arm64.exe": {"url": "https://downloads.example/jellytool/0.2.0/Jellytool-Windows-ARM64-Setup.exe", "size": 123456789, "sha256": "<64 hex digits>"}
+    "Jellytool-macOS-Apple-Silicon.dmg": {"url": "https://downloads.example/jellytool/0.2.0/Jellytool-macOS-Apple-Silicon.dmg", "size": 123456789, "sha256": "<64 hex digits>"},
+    "Jellytool-macOS-Intel.dmg": {"url": "https://downloads.example/jellytool/0.2.0/Jellytool-macOS-Intel.dmg", "size": 123456789, "sha256": "<64 hex digits>"},
+    "Jellytool-Windows-x64-Setup.exe": {"url": "https://downloads.example/jellytool/0.2.0/Jellytool-Windows-x64-Setup.exe", "size": 123456789, "sha256": "<64 hex digits>"},
+    "Jellytool-Windows-ARM64-Setup.exe": {"url": "https://downloads.example/jellytool/0.2.0/Jellytool-Windows-ARM64-Setup.exe", "size": 123456789, "sha256": "<64 hex digits>"}
   }
 }
 ```
@@ -1737,8 +1739,11 @@ processor labels come from `package_name()` in `build/jellytool/package-multi.py
 
 On OSS, put all four installers under `jellytool/<version>/` and publish
 `jellytool/latest.json` last. The version directory gives each release its own
-URLs. The keys under `assets` identify the OS and architecture for existing
-clients. Each entry’s `url` points to the corresponding named installer.
+URLs. Each key under `assets` is the installer's own file name, and its `url`
+points to that installer. 0.2.3 looked a Mac's image up as
+`Jellytool-darwin-arm64.dmg` / `Jellytool-darwin-amd64.dmg`, so
+`publish_update.py` also writes those two names, the same entries, until
+`--no-legacy-names` once no 0.2.3 is in use.
 Keep previously published objects accessible for clients holding their URLs.
 
 #### Jellytool version numbers

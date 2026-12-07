@@ -28,13 +28,29 @@ import (
 //   - Gatekeeper, which checks the notarization when the image is opened,
 //     because the file is marked as downloaded (quarantine).
 
-// JellytoolAsset names the disk image this Mac takes from a Jellytool feed.
-func JellytoolAsset() string { return "Jellytool-" + goos + "-" + arch() + ".dmg" }
+// JellytoolAsset names the disk image this Mac takes from a Jellytool feed:
+// the installer's own file name, as package-multi.py's package_name gives it
+// (Jellytool-macOS-Apple-Silicon.dmg, Jellytool-macOS-Intel.dmg). An Intel
+// build under Rosetta takes the Apple silicon image (arch). Off a Mac it is
+// "", which no feed names: Windows updates open the download page.
+//
+// 0.2.3 looked for Jellytool-darwin-<arch>.dmg; publish_update.py keeps those
+// names beside these until no 0.2.3 is in use.
+func JellytoolAsset() string {
+	if goos != "darwin" {
+		return ""
+	}
+	if arch() == "arm64" {
+		return "Jellytool-macOS-Apple-Silicon.dmg"
+	}
+	return "Jellytool-macOS-Intel.dmg"
+}
 
 // HasJellytoolAsset is whether rel offers a disk image for this Mac.
 func HasJellytoolAsset(rel *Release) bool {
-	_, ok := rel.Assets[JellytoolAsset()]
-	return ok
+	name := JellytoolAsset()
+	_, ok := rel.Assets[name]
+	return ok && name != ""
 }
 
 // checkJellytoolAssets refuses a feed that names a file it can't be

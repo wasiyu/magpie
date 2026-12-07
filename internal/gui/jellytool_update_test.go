@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -124,6 +125,9 @@ func TestJellytoolUpdateDownloadPage(t *testing.T) {
 // A feed that names a disk image: the check only says it is out, a click on
 // Download fetches it, and a click on the downloaded one opens it and quits.
 func TestJellytoolUpdateDownloadsThenOpensInstaller(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("only a Mac downloads the installer; Windows opens the download page")
+	}
 	jellytoolFixture(t)
 	old, oldV := updates, Version
 	updates, Version = &updater{}, "0.1.0"

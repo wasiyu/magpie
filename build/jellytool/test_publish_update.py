@@ -9,7 +9,7 @@ spec = importlib.util.spec_from_file_location("publish_update", Path(__file__).w
 publish = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(publish)
 
-BASE = "https://jellytool-release.oss-cn-shanghai.aliyuncs.com/jellytool"
+BASE = "https://yj-airt-prod.oss-cn-shanghai.aliyuncs.com/jellytool"
 
 
 class PublishUpdateTests(unittest.TestCase):
@@ -41,16 +41,24 @@ class PublishUpdateTests(unittest.TestCase):
             "windows/amd64": "Jellytool-Windows-x64-Setup.exe",
             "windows/arm64": "Jellytool-Windows-ARM64-Setup.exe",
         }
-        self.assertEqual(len(on_disk["assets"]), 4)
+        # each installer under its own file name, and the two Mac names 0.2.3 looks for
+        self.assertEqual(sorted(on_disk["assets"]), sorted([*expected.values(), "Jellytool-darwin-arm64.dmg", "Jellytool-darwin-amd64.dmg"]))
+        self.assertEqual(on_disk["assets"]["Jellytool-darwin-arm64.dmg"], on_disk["assets"]["Jellytool-macOS-Apple-Silicon.dmg"])
+        self.assertEqual(on_disk["assets"]["Jellytool-darwin-amd64.dmg"], on_disk["assets"]["Jellytool-macOS-Intel.dmg"])
         for target, name in expected.items():
             relative = "0.2.0/" + name
-            asset = on_disk["assets"]["Jellytool-" + target.replace("/", "-") + Path(name).suffix]
+            asset = on_disk["assets"][name]
             self.assertEqual(asset["url"], BASE + "/" + relative)
             image = self.dir / "out" / relative
             self.assertEqual(image.read_bytes(), self.images[target].read_bytes())
             self.assertEqual(asset["size"], image.stat().st_size)
             self.assertEqual(asset["sha256"], hashlib.sha256(image.read_bytes()).hexdigest())
         self.assertEqual(sorted(p.name for p in (self.dir / "out").iterdir()), ["0.2.0", "latest.json"])
+
+    def test_legacy_names_can_be_left_out(self):
+        feed = self.build(legacy_names=False)
+        self.assertEqual(sorted(feed["assets"]), sorted(["Jellytool-macOS-Apple-Silicon.dmg", "Jellytool-macOS-Intel.dmg",
+                                                          "Jellytool-Windows-x64-Setup.exe", "Jellytool-Windows-ARM64-Setup.exe"]))
 
     def test_refuses_what_the_app_would_refuse(self):
         for name, overrides in {
