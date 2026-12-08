@@ -95,9 +95,11 @@ def target_bun(target, host, mapped, plain):
     return find_executable([shutil.which("bun")], ["--version"], "1.4.2")
 
 
-def package_name(target):
+def platform_name(target):
+    """The platform's label in an installer's name, and the key the update
+    feed uses for that installer (update.JellytoolAsset reads the same)."""
     goos, goarch = target.split("/")
-    platform_name = {
+    return {
         "darwin/arm64": "macOS-Apple-Silicon",
         "darwin/amd64": "macOS-Intel",
         "windows/arm64": "Windows-ARM64",
@@ -105,7 +107,10 @@ def package_name(target):
         "linux/arm64": "Linux-ARM64",
         "linux/amd64": "Linux-x64",
     }[f"{goos}/{goarch}"]
-    return "Jellytool-" + platform_name
+
+
+def package_name(target):
+    return "Jellytool-" + platform_name(target)
 
 
 def stage_icon(root, resources):

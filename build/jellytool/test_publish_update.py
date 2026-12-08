@@ -41,11 +41,13 @@ class PublishUpdateTests(unittest.TestCase):
             "windows/amd64": "Jellytool-Windows-x64-Setup.exe",
             "windows/arm64": "Jellytool-Windows-ARM64-Setup.exe",
         }
-        # each installer under its own file name, and nothing else
-        self.assertEqual(sorted(on_disk["assets"]), sorted(expected.values()))
+        # one key per platform, each naming its installer's file
+        keys = {"darwin/arm64": "macOS-Apple-Silicon", "darwin/amd64": "macOS-Intel",
+                "windows/amd64": "Windows-x64", "windows/arm64": "Windows-ARM64"}
+        self.assertEqual(sorted(on_disk["assets"]), sorted(keys.values()))
         for target, name in expected.items():
             relative = "0.2.0/" + name
-            asset = on_disk["assets"][name]
+            asset = on_disk["assets"][keys[target]]
             self.assertEqual(asset["url"], BASE + "/" + relative)
             image = self.dir / "out" / relative
             self.assertEqual(image.read_bytes(), self.images[target].read_bytes())

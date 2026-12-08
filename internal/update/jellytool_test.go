@@ -178,19 +178,20 @@ func TestFetchJellytoolRefusesWhatDoesNotCheck(t *testing.T) {
 	}
 }
 
-// A Mac looks for its installer under the installer's own file name, the
-// one package-multi.py gives it; an Intel build under Rosetta takes Apple
+// A Mac looks its installer up by its platform, the label package-multi.py
+// puts in the installer's name; an Intel build under Rosetta takes Apple
 // silicon's. Off a Mac nothing is looked for: Windows opens the download
-// page.
-func TestJellytoolAssetIsTheInstallerName(t *testing.T) {
+// page. The feed's key and the file name come from one table there, so they
+// can't drift apart.
+func TestJellytoolAssetIsThePlatformKey(t *testing.T) {
 	for _, c := range []struct {
 		os, arch string
 		tr       bool
 		want     string
 	}{
-		{"darwin", "arm64", false, "Jellytool-macOS-Apple-Silicon.dmg"},
-		{"darwin", "amd64", false, "Jellytool-macOS-Intel.dmg"},
-		{"darwin", "amd64", true, "Jellytool-macOS-Apple-Silicon.dmg"},
+		{"darwin", "arm64", false, "macOS-Apple-Silicon"},
+		{"darwin", "amd64", false, "macOS-Intel"},
+		{"darwin", "amd64", true, "macOS-Apple-Silicon"},
 		{"windows", "amd64", false, ""},
 		{"windows", "arm64", false, ""},
 		{"linux", "amd64", false, ""},
@@ -208,9 +209,13 @@ func TestJellytoolAssetIsTheInstallerName(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, platform := range []string{`"darwin/arm64": "macOS-Apple-Silicon"`, `"darwin/amd64": "macOS-Intel"`} {
-		if !strings.Contains(string(script), platform) {
-			t.Errorf("package-multi.py no longer names %s; JellytoolAsset must follow it", platform)
+	for _, row := range []string{`"darwin/arm64": "macOS-Apple-Silicon"`, `"darwin/amd64": "macOS-Intel"`} {
+		if !strings.Contains(string(script), row) {
+			t.Errorf("package-multi.py no longer has %s; JellytoolAsset must follow it", row)
 		}
+	}
+	// the key is that label, and the installer is "Jellytool-" + it
+	if !strings.Contains(string(script), `return "Jellytool-" + platform_name(target)`) {
+		t.Error("package-multi.py's installer name no longer starts with the platform label")
 	}
 }

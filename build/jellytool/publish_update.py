@@ -30,7 +30,8 @@ from urllib.parse import urlsplit
 
 VERSION_RE = re.compile(r"^\d+\.\d+\.\d+$")
 TARGETS = ("darwin/arm64", "darwin/amd64", "windows/amd64", "windows/arm64")
-package_name = runpy.run_path(str(Path(__file__).with_name("package-multi.py")))["package_name"]
+_packager = runpy.run_path(str(Path(__file__).with_name("package-multi.py")))
+package_name, platform_name = _packager["package_name"], _packager["platform_name"]
 DEFAULT_PAGE = "https://www.jellytoken.com/"
 
 
@@ -88,8 +89,9 @@ def build(version, images, base_url, notes, page, output, verify=True):
         if mac and verify:
             teams.add(verify_dmg(source))
         name = package_name(target) + (".dmg" if mac else "-Setup.exe")
-        # The app looks its installer up by the file's own name (update.JellytoolAsset).
-        assets[name] = {"url": f"{base_url}/{version}/{name}", "size": source.stat().st_size, "sha256": sha256_of(source), "_file": (source, name)}
+        # The key is the platform; the file it names is the installers' own
+        # (update.JellytoolAsset reads the same platform label).
+        assets[platform_name(target)] = {"url": f"{base_url}/{version}/{name}", "size": source.stat().st_size, "sha256": sha256_of(source), "_file": (source, name)}
     if len(teams) > 1:
         raise RuntimeError(f"the two images are signed by different teams: {sorted(teams)}")
     output.mkdir(parents=True)

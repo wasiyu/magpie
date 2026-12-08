@@ -28,19 +28,19 @@ import (
 //   - Gatekeeper, which checks the notarization when the image is opened,
 //     because the file is marked as downloaded (quarantine).
 
-// JellytoolAsset names the disk image this Mac takes from a Jellytool feed:
-// the installer's own file name, as package-multi.py's package_name gives it
-// (Jellytool-macOS-Apple-Silicon.dmg, Jellytool-macOS-Intel.dmg). An Intel
-// build under Rosetta takes the Apple silicon image (arch). Off a Mac it is
-// "", which no feed names: Windows updates open the download page.
+// JellytoolAsset is the key this Mac's installer has in a Jellytool feed's
+// assets: its platform, the label package-multi.py's platform_name gives an
+// installer's name (macOS-Apple-Silicon, macOS-Intel). An Intel build under
+// Rosetta takes Apple silicon's. Off a Mac it is "", which no feed names:
+// Windows updates open the download page.
 func JellytoolAsset() string {
 	if goos != "darwin" {
 		return ""
 	}
 	if arch() == "arm64" {
-		return "Jellytool-macOS-Apple-Silicon.dmg"
+		return "macOS-Apple-Silicon"
 	}
-	return "Jellytool-macOS-Intel.dmg"
+	return "macOS-Intel"
 }
 
 // HasJellytoolAsset is whether rel offers a disk image for this Mac.
